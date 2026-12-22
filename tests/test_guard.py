@@ -116,6 +116,15 @@ def test_covered_fakturama_comes_back(guard, covered):
     assert covered == {"front": 99, "minimized": [1]}
 
 
+def test_stops_when_someone_uses_the_computer(guard, covered):
+    for _ in range(g.MAX_RETURNS):
+        guard.check()
+        covered["front"] = 7
+    with pytest.raises(Stop, match="using the computer"):
+        guard.check()
+    assert covered["front"] == 7  # their window is left alone
+
+
 def test_stops_if_fakturama_cannot_come_back(guard, covered, monkeypatch):
     monkeypatch.setattr(g, "bring_to_front", lambda hwnd: None)
     with pytest.raises(Stop, match="not in front"):

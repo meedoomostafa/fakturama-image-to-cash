@@ -20,6 +20,7 @@ WM_GETTEXT, BM_CLICK, SMTO_ABORTIFHUNG = 0x000D, 0x00F5, 0x0002
 GWL_STYLE, TITLE_BAR, MINIMIZE_BOX = -16, 0x00C00000, 0x00020000
 SW_MAXIMIZE, SW_MINIMIZE_QUIETLY = 3, 7
 UNUSED_KEY, KEY_UP = 0xFF, 0x0002
+MAX_RETURNS = 3
 NET_NOTICE = "Net values are used!"
 
 
@@ -102,6 +103,7 @@ class Guard(threading.Thread):
         self.main, self.pid = main, process_of(main)
         self.expected = None  # title of the popup we opened on purpose
         self.seen, self.alerts = set(), deque()
+        self.returns = 0  # how often Fakturama had to be brought back
         self.error, self.lock, self.done = None, threading.Lock(), threading.Event()
 
     def run(self):
@@ -141,7 +143,11 @@ class Guard(threading.Thread):
         # Windows can report another window for a moment while switching.
         if self.in_front(0.4):
             return
-        log("another window is in front, minimizing it and going back to Fakturama")
+        name = title(user32.GetForegroundWindow())
+        if self.returns == MAX_RETURNS:
+            stop(f"'{name}' came in front again: is someone using the computer?")
+        self.returns += 1
+        log(f"'{name}' is in front, minimizing it and going back to Fakturama")
         minimize_others(self.pid)
         if user32.IsIconic(self.main):
             user32.ShowWindow(self.main, SW_MAXIMIZE)

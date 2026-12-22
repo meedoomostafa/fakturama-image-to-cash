@@ -84,7 +84,7 @@ The main thread checks for popups before and after each action:
 - "Net values are used!" is closed with OK.
 - Anything else stops the run, with a screenshot and the popup's text in the log.
 
-At the start, and whenever another window comes in front, the program minimizes the other windows and brings Fakturama back. Windows refuses this to a program that sent no input, so it first presses a key that does nothing. If Fakturama still isn't in front after 2 seconds, it stops.
+At the start, and whenever another window comes in front, the program minimizes the other windows and brings Fakturama back. Windows refuses this to a program that sent no input, so it first presses a key that does nothing. If Fakturama still isn't in front after 2 seconds, or another window comes in front a fourth time, it stops: someone is probably using the computer.
 
 ## The workflow
 
