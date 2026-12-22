@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 import psutil
+from comtypes import COMError
 
 import ui
 from guard import children, class_of, dialogs_of, press_button, process_of, title, user32
@@ -68,8 +69,11 @@ def wait_until_ready():
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         for hwnd in children():
-            if (class_of(hwnd) == "SWT_Window0" and title(hwnd).startswith("Fakturama")
-                    and ui.find("Button", "Create: New Order", ui.uia.ControlFromHandle(hwnd))):
-                return
+            if class_of(hwnd) == "SWT_Window0" and title(hwnd).startswith("Fakturama"):
+                try:
+                    if ui.find("Button", "Create: New Order", ui.uia.ControlFromHandle(hwnd)):
+                        return
+                except COMError:
+                    pass  # the window is there, but still too busy to answer
         time.sleep(0.5)
     stop("Fakturama didn't start again, open it by hand")

@@ -208,8 +208,11 @@ def same(shown, wanted):
     return to_number(shown) == wanted if isinstance(wanted, Decimal) else shown == wanted
 
 
-def set_text(label, wanted, index=0):
-    """Type into a field, leave it, then read it back. Decimals are compared as numbers."""
+def set_text(label, wanted, index=0, shown=None):
+    """Type into a field, leave it, then read it back. Decimals are compared as numbers.
+
+    Some fields show the text in another form, which is then given as shown.
+    """
     debug(f"fill '{label}'")
     control = field(label, index=index)
     click(control)
@@ -218,7 +221,7 @@ def set_text(label, wanted, index=0):
     type_text(str(wanted))
     if not user32.GetWindowLongW(control.NativeWindowHandle, -16) & ES_MULTILINE:
         press("{Tab}")  # in a multi-line box, Tab would be typed as text
-    confirm(label, wanted, index=index)
+    confirm(label, shown or wanted, index=index)
 
 
 def confirm(label, wanted, kind="Edit", index=0):
@@ -486,8 +489,9 @@ def stop_if_unfinished():
 
 def close_all_tabs():
     """Close the saved records. Only the start page stays open."""
-    if len(tabs()) > 1:
-        click(tabs()[0])
+    records = [tab for tab in tabs() if tab.Name != "Fakturama"]
+    if records:
+        click(records[-1])  # the start page would swallow the shortcut
         press("{Ctrl}{Shift}w")
         wait(lambda: len(tabs()) <= 1, "all tabs to close")
 
