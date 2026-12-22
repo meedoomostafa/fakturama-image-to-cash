@@ -66,6 +66,8 @@ def number(value):
 AS_TEXT = WithJsonSchema({"type": "string"})  # JSON numbers could lose digits
 Text = Annotated[str, BeforeValidator(clean), Field(min_length=1)]
 MaybeText = Annotated[str | None, BeforeValidator(lambda text: clean(text) or None)]
+# A model sometimes puts a quote before "+49", the way spreadsheets mark text.
+Phone = Annotated[str | None, BeforeValidator(lambda text: (clean(text) or "").strip("'\" ") or None)]
 Number = Annotated[Decimal, BeforeValidator(number), AS_TEXT]
 # "10%" and "-10%" mean the same discount.
 Discount = Annotated[Decimal, Field(ge=0, le=100),
@@ -89,7 +91,7 @@ class Debtor(BaseModel):
     last_name: MaybeText
     alias: MaybeText
     email: MaybeText
-    phone: MaybeText
+    phone: Phone
 
 
 class Payment(BaseModel):
@@ -230,7 +232,7 @@ def ask(keys, models, prompt, image, deadline):
                     return model, send(key, model, prompt, image, min(left, ONE_CALL))
                 except Exception as error:
                     code = getattr(error, "status_code", 0)  # None means no reply at all
-                    log(f"{model}, key on line {row}: {code} {error}")
+                    log(f"{model}, key on line {row}: {code} {str(error)[:200]}")
                     if code in (404, 429):
                         # Limits are per model, so another model helps. Changing the key
                         # to get past a limit would break Google's terms.

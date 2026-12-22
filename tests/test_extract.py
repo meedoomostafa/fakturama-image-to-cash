@@ -100,6 +100,10 @@ def test_line_breaks_are_removed():
     assert order(items__0__description="Desk\n  Chair").items[0].description == "Desk Chair"
 
 
+def test_stray_quote_before_phone_is_removed():
+    assert order(debtor__phone="'+49 30 5550 1420").debtor.phone == "+49 30 5550 1420"
+
+
 # ---------- Gemini retries ----------
 
 class ApiError(Exception):
