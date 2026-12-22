@@ -140,8 +140,7 @@ def find_payment(method):
 def create_payment(method):
     if method not in PAYMENT_CODES:
         stop(f"no payment code is known for the new method '{method}'")
-    ui.new_record(ui.open_list("terms of payment"))
-    ui.wait(lambda: ui.tab_title() == "New Term of Payment", "the new payment tab")
+    ui.new_record("terms of payment", "New Term of Payment")
     ui.set_text("Name", method)
     ui.set_text("Description", method)
     ui.pick(PAYMENT_CODE_LABEL, PAYMENT_CODES[method])
@@ -155,8 +154,7 @@ def create_payment(method):
 def create_debtor(order, payment):
     person, delivery = order.debtor, order.delivery
     second_address = delivery and place(delivery) != place(order.billing)
-    ui.click(ui.need("Text", "New Contact"))
-    ui.wait(lambda: ui.tab_title() == "New Debtor", "the New Debtor tab")
+    ui.new_record("Debtors", "New Debtor")
     fill({"Company": person.company, "First Name Last Name": person.first_name})
     if person.last_name:
         ui.set_text("First Name Last Name", person.last_name, index=1)
@@ -297,8 +295,7 @@ def ensure_vat(rate):
         ui.close_tab(name)
         return row[2]
 
-    ui.new_record(area)
-    ui.wait(lambda: ui.tab_title().lstrip("*") == "New TAX Rate", "the new VAT tab")
+    ui.new_record("VATs", "New TAX Rate")
     ui.set_text("Name", name)
     ui.set_text("Description", name)
     ui.set_text("Value", rate)
@@ -309,8 +306,7 @@ def ensure_vat(rate):
 
 
 def create_product(item, vat):
-    ui.click(ui.need("Text", "New product"))
-    ui.wait(lambda: ui.tab_title() == "New product", "the New product tab")
+    ui.new_record("Products", "New product")
     ui.set_text("Item Number", item.sku)
     ui.set_text("Name", item.description)
     ui.set_text("Description", item.description)

@@ -86,7 +86,7 @@ def wait(condition, what, timeout=10):
         if result:
             return result
         if time.monotonic() > deadline:
-            stop(f"waited {timeout} s for {what}")
+            stop(f"waited {timeout} s for {what}. {error_panel()}".strip())
         time.sleep(0.1)
 
 
@@ -462,7 +462,13 @@ def close_tab(name):
     wait(lambda: tab_title() != name, f"the tab '{name}' to close")
 
 
-def new_record(area):
-    """Click the green + of a list."""
+def new_record(list_name, tab):
+    """Create a record with the green + of its list and wait for the new tab.
+
+    The links "New product" and "New Contact" on the left fail with an error after a
+    customer was picked in an Order.
+    """
+    area = open_list(list_name)
     click(next(c for c in controls(area)
                if c.ControlTypeName == "ButtonControl" and c.Name.startswith("Create")))
+    wait(lambda: tab_title().lstrip("*") == tab, f"the tab '{tab}'")
