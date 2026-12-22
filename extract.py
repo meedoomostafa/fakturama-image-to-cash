@@ -29,6 +29,7 @@ PROMPT = """Read this order image and return its data as JSON.
 
 Text:
 - Copy it exactly as printed. Never guess. Use null when something isn't printed.
+- Keep the + at the start of a phone number.
 - Write a country as its usual English name, for example "Germany".
 - additional_name is the name printed at the top of an address, only when it differs
   from the company and from the contact person. Otherwise use null.
@@ -38,7 +39,11 @@ Numbers:
 - Use a dot for decimals, no thousands separator, no currency and no % sign.
 - Keep a minus sign. "1.250,00 EUR" becomes "1250.00".
 - discount is the line discount in percent. Use "0" when none is printed.
-- other_charges is the total of shipping and any discount on the whole order, or null.
+- shipping is the net shipping cost of the whole order, or null.
+- order_discount is a discount on the whole order in percent, or null. A line discount
+  is not an order discount.
+- order_discount_amount is that same discount as an amount of money, or null.
+- net_total is the printed net total or subtotal before VAT.
 
 Dates: YYYY-MM-DD.
 """
@@ -72,6 +77,9 @@ Number = Annotated[Decimal, BeforeValidator(number), AS_TEXT]
 # "10%" and "-10%" mean the same discount.
 Discount = Annotated[Decimal, Field(ge=0, le=100),
                      BeforeValidator(lambda value: number(value).lstrip("-")), AS_TEXT]
+
+
+Amount = Annotated[Decimal, BeforeValidator(lambda value: number(value).lstrip("-")), AS_TEXT]
 
 
 class Address(BaseModel):
@@ -123,10 +131,23 @@ class Order(BaseModel):
     delivery: Address | None
     payment: Payment
     items: list[Item]
-    other_charges: Number | None
+    shipping: Number | None
+    order_discount: Discount | None
+    order_discount_amount: Amount | None
     net_total: Number
     vat_total: Number
     gross_total: Number
+
+    @property
+    def lines_total(self):
+        return sum(item.line_total for item in self.items)
+
+    @property
+    def discount_percent(self):
+        """The order discount in percent, which is what Fakturama asks for."""
+        if self.order_discount is None and self.order_discount_amount and self.lines_total:
+            return cents(self.order_discount_amount * 100 / self.lines_total)
+        return self.order_discount or Decimal(0)
 
 
 # ---------- checks ----------
@@ -136,14 +157,23 @@ def cents(value):
     return value.quantize(Decimal("0.01"), ROUND_HALF_UP)
 
 
-def vat_totals(items):
-    """Both ways used in practice: rounded per line and rounded per VAT rate."""
-    per_line = sum(cents(item.line_total * item.vat / 100) for item in items)
-    nets = {}
+def vat_totals(items, net):
+    """The ways used in practice: rounded per line, per VAT rate, or once at the end.
+
+    net is what is left to pay before VAT. The order discount and the shipping are shared
+    between the lines by their value, as Fakturama does it.
+    """
+    lines = sum(item.line_total for item in items)
+    if not lines:
+        return {Decimal(0)}
+    # Divide only once, at the end, or an exact half cent could be rounded down.
+    per_line = sum(cents(item.line_total * net * item.vat / (100 * lines)) for item in items)
+    shares = {}
     for item in items:
-        nets[item.vat] = nets.get(item.vat, 0) + item.line_total
-    per_rate = sum(cents(net * rate / 100) for rate, net in nets.items())
-    return {per_line, per_rate}
+        shares[item.vat] = shares.get(item.vat, 0) + item.line_total
+    per_rate = sum(cents(share * net * rate / (100 * lines)) for rate, share in shares.items())
+    at_end = cents(sum(item.line_total * item.vat for item in items) * net / (100 * lines))
+    return {per_line, per_rate, at_end}
 
 
 def check(order):
@@ -156,7 +186,6 @@ def check(order):
 
     require(order.items, "there are no items")
     require(order.debtor.company or order.debtor.last_name, "company and last name are both missing")
-    require(not order.other_charges, "shipping or order discount is not supported")
     require(not order.payment.paid or order.payment.date, "the order is PAID but has no payment date")
 
     for item in order.items:
@@ -167,12 +196,21 @@ def check(order):
         require(expected == item.line_total,
                 f"{item.sku}: line total is {item.line_total}, expected {expected}")
 
-    net = sum(item.line_total for item in order.items)
-    require(net == order.net_total, f"net total is {order.net_total}, the lines add up to {net}")
-    require(order.vat_total in vat_totals(order.items),
-            f"VAT total is {order.vat_total}, expected {vat_totals(order.items)}")
-    require(order.net_total + order.vat_total == order.gross_total,
-            f"gross total is {order.gross_total}, but net + VAT is {order.net_total + order.vat_total}")
+    lines, percent, shipping = order.lines_total, order.discount_percent, order.shipping or 0
+    require(shipping >= 0, "shipping must be 0 or more")
+    require(percent == cents(percent), f"the order discount of {percent}% has more than 2 decimals")
+    discount = lines * percent / 100
+    require(order.order_discount_amount in (None, cents(discount)),
+            f"the order discount is {order.order_discount_amount}, but {percent}% is {cents(discount)}")
+
+    # The printed net total can stand before or after the order discount and the shipping.
+    net = lines - discount + shipping
+    require(order.net_total in (lines, cents(net)),
+            f"net total is {order.net_total}, expected {lines} or {cents(net)}")
+    vat = vat_totals(order.items, net)
+    require(order.vat_total in vat, f"VAT total is {order.vat_total}, expected {vat}")
+    require(cents(net) + order.vat_total == order.gross_total,
+            f"gross total is {order.gross_total}, but net + VAT is {cents(net) + order.vat_total}")
 
     if problems:
         raise ValueError("; ".join(problems))

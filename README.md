@@ -24,6 +24,7 @@ Open Fakturama, close any unsaved tabs, then:
 ```powershell
 uv run main.py samples/order.png                     # continue on the current database
 uv run main.py samples/order.png --new-database      # start on a new, empty database
+uv run main.py samples/order-shipping.png            # an order with shipping and an order discount
 uv run main.py samples/order.png --fresh             # ask Gemini again, ignore the cached answer
 uv run main.py samples/order.png --debug             # also log every click, key and table read
 uv run main.py --from-json samples/order.json        # skip Gemini, use checked data
@@ -32,7 +33,7 @@ uv run pytest                                        # offline tests
 
 The run minimizes the other windows and brings Fakturama to the front by itself. Don't touch the mouse or keyboard during a run. It takes about 3 minutes when the customer and products are new, and a little over 1 minute when they exist. The clipboard is overwritten.
 
-The sample's answer is cached in `samples/order.cache.json`, so the first command works without a key.
+The answers for both sample images are cached in `samples/`, so they run without a key. `order.png` is the order from the task. I made `order-shipping.png` to test step 4.2.
 
 `--new-database` closes Fakturama, moves the `Database` folder to `Database.old-<time>` and starts Fakturama again, which then creates an empty database. Nothing is deleted. To go back, close Fakturama and rename the old folder to `Database`.
 
@@ -86,6 +87,7 @@ In the real Fakturama, each finished with a saved Order and Invoice:
 - 6 lines with a repeated SKU, `100` beside `1001`, and names with `{ }`, `( )`, `&`, `%` and umlauts
 - a US customer without a company, one address, SEPA Direct Debit
 - Cash and unpaid orders
+- shipping and an order discount, together and alone, with one and with two VAT rates, and with the discount printed only as an amount
 
 These stopped safely, as they should: the same order twice, a known customer with another delivery address, an unknown payment method, unsaved tabs, and an unexpected popup. When another window takes the front, the run minimizes it and continues, but the fourth time it stops, because someone is probably using the computer.
 
@@ -93,8 +95,9 @@ Not tested: the accuracy of the second model (`gemini-4-hydrogen` was busy every
 
 ## What I skipped or did differently
 
-- **Order-level shipping and discounts (step 4.2):** not supported. These orders are refused before Fakturama is touched.
-- **0% VAT:** refused too, because the brief only covers the "Standard rate" VAT code.
+- **Shipping on the Invoice (step 5.1):** Fakturama doesn't copy it from the Order, so the run types it again and checks the total.
+- **Totals (step 4.3):** 1 cent of difference is accepted with a warning, because Fakturama rounds the VAT of each rate and of the shipping separately. 2 cents stop the run.
+- **0% VAT:** refused before Fakturama is touched, because the brief only covers the "Standard rate" VAT code.
 - **New Contact and New product (steps 2.5, 3.7):** opened with the green + of their lists. The links on the left can fail with an internal error after a customer was picked in the Order.
 - **Payment method (step 2.10):** created before the new customer, not during it. An open customer tab doesn't show a new payment method.
 - **Product search (step 3.3):** the full product list is compared instead. The search picks a product by itself when one result is left, even if the SKU is only similar.
@@ -106,5 +109,4 @@ Not tested: the accuracy of the second model (`gemini-4-hydrogen` was busy every
 
 1. **Check SKUs and names with a second model.** The sums catch a wrong number, but not a wrong letter. This is the biggest remaining risk.
 2. **Continue a stopped run,** above all when the Order is saved but the Invoice isn't.
-3. **Support order-level shipping and discounts.**
-4. **Test more:** phone photos, other screen scaling, other Windows regions, dark theme.
+3. **Test more:** phone photos, other screen scaling, other Windows regions, dark theme.

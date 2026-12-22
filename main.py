@@ -16,6 +16,8 @@ PAYMENT_CODES = {"Bank Transfer": "Credit transfer", "Credit Card": "Credit card
                  "SEPA Direct Debit": "SEPA direct debit"}
 PAYMENT_CODE_LABEL = "!editorPaymentPaymentcode!"  # Fakturama really shows this text
 STANDARD_RATE = "S (Standard rate)"
+CENT = Decimal("0.01")
+FREE_SHIPPING, SHIPPING = "Free of shipping costs", "Shipping costs"
 OPEN_ORDER, PAID_INVOICE = "COMMAND_ORDER_PENDING", "COMMAND_CHECKED"
 
 
@@ -34,7 +36,7 @@ def documents(kind):
     return [dict(zip(names, row)) for row in ui.read_stable(ui.table(area))]
 
 
-def saved_document(kind, number, order, state):
+def saved_document(kind, number, order, state, total):
     """Prove that the document is in the list with the right values."""
     rows = ui.wait(lambda: [row for row in documents(kind) if row["number"] == number],
                    f"{number} in the list {kind}", 20)
@@ -43,7 +45,7 @@ def saved_document(kind, number, order, state):
     row = rows[0]
     wrong = [text for text, ok in {
         f"reference {row['reference']}": row["reference"] == order.reference,
-        f"total {row['total']}": cents(ui.to_number(row["total"])) == order.gross_total,
+        f"total {row['total']}": cents(ui.to_number(row["total"])) == total,
         f"state {row['state']}": (row["state"] == state),
     }.items() if not ok]
     if wrong:
@@ -388,31 +390,65 @@ def check_line(row, item, number):
         stop(f"line {number} shows {[str(v) for v in shown]} instead of {[str(v) for v in wanted]}")
 
 
+def shown_discount(percent):
+    """How the order's Discount field shows it: it cuts off everything after 5 characters."""
+    return f"-{percent.normalize():f}%"[:5] if percent else "0%"
+
+
+def enter_charges(order):
+    """Type the discount and shipping of the whole order, if they are not there yet."""
+    discount = shown_discount(order.discount_percent)
+    if ui.value(ui.field("Discount")) != discount:
+        ui.confirm("Discount", "0%")  # typing over another discount can leave a digit behind
+        ui.set_text("Discount", f"{order.discount_percent.normalize():f}", shown=discount)
+    if order.shipping and ui.to_number(ui.value(ui.field("Shipping", index=1))) != order.shipping:
+        ui.set_text("Shipping", SHIPPING)
+        ui.set_text("Shipping", order.shipping, index=1)
+
+
+def confirm_total(label, wanted):
+    """Compare a total with the image and return what Fakturama shows.
+
+    Fakturama rounds the VAT of each rate and of the shipping apart, so it can be 1 cent off.
+    """
+    shown = lambda: ui.to_number(ui.value(ui.field(label)))
+    if abs(shown() - wanted) > CENT:
+        ui.confirm(label, wanted)  # waits a little, then stops the run
+    if shown() != wanted:
+        log(f"WARNING: '{label}' is {shown()} in Fakturama and {wanted} in the image (rounding)")
+    return shown()
+
+
 def check_document(order):
-    """Everything that an Order and its Invoice have in common, read again before saving."""
+    """Everything that an Order and its Invoice have in common, read again before saving.
+
+    Returns the total that Fakturama shows.
+    """
     check_header(order)
     check_addresses(order)
     rows = read_lines(len(order.items))
     for number, (row, item) in enumerate(zip(rows, order.items), 1):
         check_line(row, item, number)
-    ui.confirm("Discount", Decimal(0))
-    ui.confirm("Shipping", "Free of shipping costs", "ComboBox")
-    ui.confirm("Shipping", Decimal(0), index=1)
-    ui.confirm("Total Net", order.net_total)
-    ui.confirm("VAT", order.vat_total)
-    ui.confirm("Total", order.gross_total)
+    ui.confirm("Discount", shown_discount(order.discount_percent))
+    ui.confirm("Shipping", SHIPPING if order.shipping else FREE_SHIPPING, "ComboBox")
+    ui.confirm("Shipping", order.shipping or Decimal(0), index=1)
+    ui.confirm("Total Net", order.lines_total)  # before the order discount and the shipping
+    confirm_total("VAT", order.vat_total)
+    return confirm_total("Total", order.gross_total)
 
 
 # ---------- save, invoice, verify ----------
 
 def save_order(order, number):
+    enter_charges(order)
     ui.confirm_date("Date", order.order_date)
-    check_document(order)
+    total = check_document(order)
     ui.save()
-    row = saved_document("Orders", number, order, OPEN_ORDER)
+    row = saved_document("Orders", number, order, OPEN_ORDER, total)
     wanted = f"{order.order_date:%b %d %Y}"
     if shown_date(row["date"]) != wanted:
         stop(f"{number} was saved with the date {shown_date(row['date'])} instead of {wanted}")
+    return total
 
 
 def make_invoice(order, order_number):
@@ -428,24 +464,25 @@ def make_invoice(order, order_number):
         ui.go_to_tab("New Invoice")
         ui.pick("paid", description)
         method = description
+    enter_charges(order)  # Fakturama does not copy the shipping to the Invoice
     if order.payment.paid:
         ui.click(ui.need("CheckBox", "paid", ui.editor()))
         ui.set_date("at", order.payment.date)
 
-    check_document(order)
+    total = check_document(order)
     ui.confirm_date("Order Date", order.order_date)
     ui.confirm("paid", method, "ComboBox")
     if order.payment.paid:
         ui.confirm_date("at", order.payment.date)
-        ui.confirm("Value", order.gross_total)
+        ui.confirm("Value", total)
     ui.save()
     return number
 
 
-def verify(order, order_number, invoice_number):
+def verify(order, order_number, invoice_number, total):
     state = PAID_INVOICE if order.payment.paid else "COMMAND_ERROR"
-    saved_document("Invoices", invoice_number, order, state)
-    saved_document("Orders", order_number, order, OPEN_ORDER)
+    saved_document("Invoices", invoice_number, order, state, total)
+    saved_document("Orders", order_number, order, OPEN_ORDER, total)
 
 
 # ---------- run ----------
@@ -457,6 +494,8 @@ def show(order):
     for item in order.items:
         log(f"item: {item.quantity} x {item.sku} {item.description}, {item.unit_price} net, "
             f"-{item.discount}%, VAT {item.vat}% = {item.line_total}")
+    if order.discount_percent or order.shipping:
+        log(f"whole order: -{order.discount_percent}%, shipping {order.shipping or 0} net")
     log(f"total: {order.net_total} + {order.vat_total} = {order.gross_total} {order.currency or ''}")
 
 
@@ -468,9 +507,9 @@ def run(order, new_database=False):
     order_number = open_order(order)
     resolve_debtor(order)
     add_items(order)
-    save_order(order, order_number)
+    total = save_order(order, order_number)
     invoice_number = make_invoice(order, order_number)
-    verify(order, order_number, invoice_number)
+    verify(order, order_number, invoice_number, total)
     ui.screenshot("done")
     log(f"done: Order {order_number} and Invoice {invoice_number}")
 

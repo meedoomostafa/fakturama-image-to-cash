@@ -50,7 +50,9 @@
       "line_total": "120.00"
     }
   ],
-  "other_charges": null,
+  "shipping": null,
+  "order_discount": null,
+  "order_discount_amount": null,
   "net_total": "570.00",
   "vat_total": "108.30",
   "gross_total": "678.30"

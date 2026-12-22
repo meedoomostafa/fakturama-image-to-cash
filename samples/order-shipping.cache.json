@@ -1,0 +1,66 @@
+{
+  "fingerprint": "a589618328d87fb35f1567d1b829a67293d71352a3eeed655eaea6f3dfef56c9",
+  "order": {
+    "reference": "HB-4471",
+    "order_date": "2026-08-03",
+    "currency": "EUR",
+    "debtor": {
+      "company": "Harbour Books Ltd",
+      "salutation": null,
+      "first_name": "Nora",
+      "last_name": "Quinn",
+      "alias": "HARBOUR-HH",
+      "email": "nora.quinn@example.com",
+      "phone": "+49 40 5550 7788"
+    },
+    "billing": {
+      "additional_name": null,
+      "street": "12 Quay Street",
+      "address_specification": null,
+      "district": null,
+      "zip": "20457",
+      "city": "Hamburg",
+      "country": "Germany"
+    },
+    "delivery": {
+      "additional_name": null,
+      "street": "12 Quay Street",
+      "address_specification": null,
+      "district": null,
+      "zip": "20457",
+      "city": "Hamburg",
+      "country": "Germany"
+    },
+    "payment": {
+      "method": "Credit Card",
+      "status": "PAID",
+      "date": "2026-08-04"
+    },
+    "items": [
+      {
+        "sku": "LMP-200",
+        "description": "Reading Lamp",
+        "quantity": "4",
+        "unit_price": "35.00",
+        "discount": "0",
+        "vat": "19",
+        "line_total": "140.00"
+      },
+      {
+        "sku": "BK-NOTE-A5",
+        "description": "Notebook A5",
+        "quantity": "20",
+        "unit_price": "3.00",
+        "discount": "10",
+        "vat": "7",
+        "line_total": "54.00"
+      }
+    ],
+    "shipping": "7.90",
+    "order_discount": "12.5",
+    "order_discount_amount": "24.25",
+    "net_total": "177.65",
+    "vat_total": "27.82",
+    "gross_total": "205.47"
+  }
+}

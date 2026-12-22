@@ -70,3 +70,31 @@ def test_a_half_copied_item_table_is_read_again(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(main.ui, "read_rows", lambda grid, item_table: copies.pop(0))
     assert main.read_lines(1) == [whole]
     assert "RETRY" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("percent, shown", [
+    ("0", "0%"), ("5.00", "-5%"), ("10", "-10%"), ("5.5", "-5.5%"), ("12.5", "-12.5"), ("10.25", "-10.2"),
+])
+def test_order_discount_as_fakturama_shows_it(percent, shown):
+    assert main.shown_discount(Decimal(percent)) == shown
+
+
+@pytest.fixture
+def total_field(monkeypatch, tmp_path):
+    """Fakturama shows the total 205.48."""
+    monkeypatch.setattr(runlog, "RUN", tmp_path)
+    monkeypatch.setattr(main.ui, "field", lambda *args: None)
+    monkeypatch.setattr(main.ui, "value", lambda control: "$205.48")
+    monkeypatch.setattr(main.ui.time, "monotonic", iter(range(0, 1000, 10)).__next__)
+
+
+@pytest.mark.parametrize("wanted, warns", [("205.48", False), ("205.47", True), ("205.49", True)])
+def test_one_cent_of_rounding_is_accepted_with_a_warning(total_field, capsys, wanted, warns):
+    assert main.confirm_total("Total", Decimal(wanted)) == Decimal("205.48")
+    assert ("WARNING" in capsys.readouterr().out) == warns
+
+
+@pytest.mark.parametrize("wanted", ["205.46", "205.50"])
+def test_two_cents_stop(total_field, wanted):
+    with pytest.raises(Stop, match="instead of"):
+        main.confirm_total("Total", Decimal(wanted))

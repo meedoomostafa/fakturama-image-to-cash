@@ -49,6 +49,11 @@ Everything here was seen in the running app.
 | A discount typed as `10` is stored as `-10%` and copied as `-0.1` | Compare the absolute value |
 | Amounts show `$100.00` normally and `100` while focused | Compare numbers, never text |
 | Fakturama rounds half up: 2.185 becomes 2.19 | Use `ROUND_HALF_UP` to 2 places |
+| In a Net order, the shipping amount is net, and gets the average VAT of the lines. `Total Net` stays the sum of the lines | Compare `Total Net` with the lines, and check VAT and Total |
+| The order's Discount field shows only 5 characters (`-10.25%` as `-10.2`), and typing over another discount can leave a digit behind | Type it only over `0%`. The totals prove the rest |
+| The shipping name is free text | Type "Shipping costs", so the Invoice doesn't say "Free of shipping costs" |
+| **The follow-up Invoice drops the shipping** | Type it again before ticking paid |
+| Total = net + VAT rounded per rate + shipping VAT rounded apart | Accept 1 cent of difference with a warning |
 | Ticking **paid** creates two fields: date (today) and Value (full total) | Tick first, then set the date and check Value |
 | A new Debtor's country is United States | Always set Country |
 | Payment is a dropdown inside **Miscellaneous**, not its own tab | Look for it there |
@@ -84,7 +89,7 @@ guard.py           popup guard
 runlog.py          log file, run folder, the Stop error
 database.py        starts Fakturama with an empty database (--new-database)
 tests/             offline tests
-samples/           order.png, its cached answer, and order.json checked by hand
+samples/           order.png and order-shipping.png with their cached answers, and order.json checked by hand
 docs/              Design.md, PLAN.md, screenshots
 README.md  pyproject.toml  uv.lock  .gitignore
 runs/              logs, screenshots, review files (not committed)
@@ -114,7 +119,8 @@ One Pydantic model with:
 - **Billing and delivery address:** additional name, address specification, street, district, ZIP, city, country
 - **Payment:** method, status, date
 - **Items:** SKU, description, quantity, unit net price, VAT, discount, line total
-- **Totals**, and **other charges** (shipping or an order-level discount, if printed)
+- **Shipping** (net) and **order discount** (percent, amount, or both), if printed
+- **Totals**
 
 Every field is required. Those that may be missing also allow `null`.
 
@@ -272,10 +278,10 @@ def ask(keys, models, problem, end):                # returns (model, answer)
 - quantity above 0, price 0 or more, discount 0 to 100
 - VAT above 0%, because the brief requires code `S` (Standard rate)
 - quantity x unit price x (1 - discount/100) = line total
-- lines add up to the net total, and net + VAT = gross
-- the VAT total matches when rounded per rate **or** per line
+- net = lines - order discount + shipping, and net + VAT = gross. The printed net total may stand before or after the discount and the shipping
+- the VAT total matches when rounded per rate, per line **or** once at the end. The discount and the shipping are shared between the VAT rates by the value of the lines
 - dates are valid, and PAID has a payment date
-- no shipping or order-level discount: stop with "shipping or order discount is not supported"
+- the order discount has at most 2 decimals, and its percent and amount agree. If only the amount is printed, the percent is calculated
 
 Arithmetic proves numbers, not text. A misread name or SKU would pass, so the run prints the extracted data first.
 
@@ -381,7 +387,7 @@ The Order opens first and stays open while missing records are created (step 1.8
 | `ensure_vat()` | 3.4-3.6 | Name, value and code `S` match. Runs only when a product must be created, before New product opens |
 | `add_items()`, `select_product()` | 3.2-3.12 | Reads the full product list without searching. One row whose Item No. equals the SKU, picked by position. The new Order line then has that SKU. A product with another price or name is reused, and the other name is logged |
 | `fill_line()` | 3.13-3.16 | The copied row matches quantity, price, VAT, discount and line total |
-| `save_order()` | 4.1-4.5 | Just before Save, header, addresses, lines, discount 0%, shipping 0.00 and totals are read again. After Save, `*` is gone and Documents has one row with this number, date, Cust.Ref., open state and total |
+| `save_order()` | 4.1-4.5 | Just before Save, header, addresses, lines, order discount, shipping and totals are read again. After Save, `*` is gone and Documents has one row with this number, date, Cust.Ref., open state and total |
 | `make_invoice()` | 4.6-5.4 | Cust.Ref., addresses, Order Date, `With VAT`, lines, totals and payment method match. If PAID, the date is right and Value equals the total. Everything is read again just before Save |
 | `verify()` | 5.5-5.7 | The Invoice has the expected state and total. The Order is still open with the same reference and total |
 
@@ -403,7 +409,7 @@ The Order opens first and stays open while missing records are created (step 1.8
 | Payment method | Name and Description = the method. Code: Bank Transfer = Credit transfer, Credit Card = Credit card, SEPA Direct Debit = SEPA direct debit. Cash discount, Discount Days and Net Days = 0 | Account, the three texts, **Set as standard** |
 | VAT | Name and Description = `VAT 19%`, Value 19%, code `S (Standard rate)` | Standard VAT |
 | Product | Item Number = SKU. Name and Description = the description. Price (gross) = unit net x (1 + VAT/100), without the line discount. Cost price 0.00, the VAT, Stock 0.00 | Category, GTIN, supplier code, allowance, picture, user field |
-| Order | Date, Cust.Ref., Net | No., With VAT, discount 0%, free shipping |
+| Order | Date, Cust.Ref., Net. If printed: order discount, shipping text and amount | No., With VAT. If not printed: discount 0%, free shipping |
 | Invoice | Payment method. If PAID: paid, date, Value | Invoice No., Invoice Date, Service date |
 
 Build the VAT name with `f"VAT {rate.normalize():f}%"`. Without `:f`, 20% becomes `VAT 2E+1%`.
@@ -434,7 +440,7 @@ def missing_parts(shown, parts):
 | Image shows a customer number | Ignored. The brief says to keep Fakturama's proposed ID |
 | Image is in EUR, Fakturama shows `$` | The symbol comes from Windows' region. Compare numbers and note it in the README |
 | Day-first region could swap `03/07` | The field shows the month by name, so the read-back catches it |
-| VAT differs from the image by a cent | The totals check before Save stops the run |
+| VAT or Total differs from the image by a cent | Accepted with a warning, because Fakturama rounds differently. 2 cents stop the run |
 | Not PAID | Leave "paid" clear, with no date or value |
 | Credit note | Refused, because prices must be 0 or more |
 | Existing payment method outside the mapping, such as Cash | Used as it is. Stop only if it would have to be created |
@@ -455,7 +461,7 @@ Each step ends in something that runs.
 2. **Extraction and offline tests**, then one real call on the sample, compared field by field. Test:
    - numbers: `-10%`, `1,250.00`, `12,50`, `100USD200`
    - sums: a wrong total, and `3 x 19.99 - 10% = 53.97`
-   - refused orders: no items, blank reference, 0% VAT, shipping, credit note
+   - refused orders: no items, blank reference, 0% VAT, negative shipping, credit note
    - copied cells: `null`, `USD 250`, `47.599999999999994`, the date and VAT texts, the state codes
    - address matching, key handling, the second model, and a review file with a wrong correction
 3. **`ui.py` and guard.** Test an empty table, wrong focus, two searches in a row, an error inside `expect`, and returning from another app.
@@ -476,7 +482,6 @@ Each step ends in something that runs.
 
 | Idea | Why not now |
 |---|---|
-| Order-level shipping and discounts | Step 4.2 allows them; skipped for time. These orders are refused, and the README says so |
 | Resuming a run inside Fakturama | Needs to work out what was half-typed. Stopping is already safe |
 | A second LLM provider | The real backup if Google is down, since both models are Google's |
 | Checking SKUs and names with a second model or local OCR | The best next step for catching misread text |
@@ -496,7 +501,7 @@ Each step ends in something that runs.
 | 3.1-3.12 products and VAT | `add_items()`, `ensure_vat()` | Done, without searching for the SKU (3.3 differs) |
 | 3.13-3.17 item lines | `fill_line()` | Done |
 | 4.1, 4.3-4.5 save the Order | `save_order()` | Done |
-| 4.2 order-level discount and shipping | Refused | Skipped, see section 10 |
+| 4.2 order-level discount and shipping | `enter_charges()` | Done |
 | 4.6-5.4 Invoice | `make_invoice()` | Done |
 | 5.5-5.7 verify | `verify()` | Done |
 | No hardcoded coordinates | Names, tooltips, live positions | One assumption: row height and header height in lists |

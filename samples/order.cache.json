@@ -1,5 +1,5 @@
 {
-  "fingerprint": "79bd37f83aa3bbb5bd5fbea573586477f6882bdd08067a9560fc99a5cfecfaf3",
+  "fingerprint": "3624ac6e8af3ee4c3b9485b9164eb0d5fa9424da9222e1ccfb410d979209e5c6",
   "order": {
     "reference": "WEB-2026-0714-A17",
     "order_date": "2026-07-14",
@@ -56,7 +56,9 @@
         "line_total": "120.00"
       }
     ],
-    "other_charges": null,
+    "shipping": null,
+    "order_discount": null,
+    "order_discount_amount": null,
     "net_total": "570.00",
     "vat_total": "108.30",
     "gross_total": "678.30"

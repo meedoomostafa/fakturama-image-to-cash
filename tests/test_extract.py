@@ -64,6 +64,39 @@ def test_rounds_half_up():
     check(order(items=items, net_total="56.16", vat_total="10.67", gross_total="66.83"))
 
 
+# Every total below was read from a real Fakturama Order.
+@pytest.mark.parametrize("shipping, percent, vat, gross", [
+    ("10.00", None, "110.20", "690.20"),
+    ("10.00", "5", "104.79", "656.29"),
+    (None, "5", "102.89", "644.39"),
+    ("4.99", "5.5", "103.29", "646.93"),
+])
+def test_shipping_and_order_discount(shipping, percent, vat, gross):
+    check(order(shipping=shipping, order_discount=percent, vat_total=vat, gross_total=gross))
+
+
+@pytest.mark.parametrize("shipping, percent, vat, gross", [
+    ("10.00", None, "117.02", "797.02"),
+    ("10.00", "5", "111.26", "757.76"),
+    ("7.77", "3.33", "112.80", "768.26"),
+    ("10.00", "10.25", "105.20", "716.53"),
+])
+def test_shipping_is_shared_between_vat_rates(shipping, percent, vat, gross):
+    book = dict(SAMPLE["items"][1], sku="BOOK-7", quantity="1", unit_price="100", vat="7", line_total="100")
+    check(order(items=[*SAMPLE["items"], book], shipping=shipping, order_discount=percent,
+                net_total="670.00", vat_total=vat, gross_total=gross))
+
+
+def test_order_discount_may_be_printed_as_an_amount():
+    read = check(order(order_discount_amount="-28.50", vat_total="102.89", gross_total="644.39"))
+    assert read.discount_percent == 5
+
+
+def test_net_total_may_be_printed_after_discount_and_shipping():
+    check(order(shipping="10", order_discount="5", net_total="551.50", vat_total="104.79",
+                gross_total="656.29"))
+
+
 @pytest.mark.parametrize("vat, gross", [("0.04", "0.24"), ("0.03", "0.23")])
 def test_vat_may_be_rounded_per_line_or_per_rate(vat, gross):
     # 0.08 x 19% is 0.0152 per line (2 x 0.02 = 0.04) and 0.0304 for both (0.03)
@@ -81,7 +114,10 @@ def test_vat_may_be_rounded_per_line_or_per_rate(vat, gross):
     ({"items__0__quantity": "0"}, "quantity"),
     ({"items__0__unit_price": "-250.00"}, "price"),
     ({"items__0__vat": "0"}, "VAT must be above"),
-    ({"other_charges": "9.90"}, "shipping"),
+    ({"shipping": "10.00"}, "VAT total"),
+    ({"shipping": "-10.00"}, "shipping must be"),
+    ({"order_discount": "5", "order_discount_amount": "20.00"}, "order discount is 20.00"),
+    ({"order_discount": "3.333"}, "more than 2 decimals"),
     ({"payment__date": None}, "payment date"),
     ({"debtor__company": None, "debtor__last_name": None}, "both missing"),
 ])

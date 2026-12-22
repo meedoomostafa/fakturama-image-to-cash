@@ -27,6 +27,8 @@ I tried things on a running Fakturama 2.2.1 before choosing the design. These fi
 | Saving a new Order fails if the delivery address tab is in front. There is no popup. | Switch to the invoice address tab first. After saving, check that the `*` on the tab is gone. |
 | A new payment method doesn't show up in a customer tab that is already open. | Create the payment method first, then open the new customer. |
 | The "New product" and "New Contact" links on the left can fail after a customer was picked in an Order. | Use the green + of the list instead. |
+| The follow-up Invoice drops the shipping of the Order. | Type it again on the Invoice, before ticking paid. |
+| VAT is rounded for each rate and for the shipping separately, so the Total can be 1 cent off a correct image. | Accept 1 cent with a warning. Stop at 2. |
 | A customer's e-mail with an unknown ending, like `.test`, is dropped on Save without a message. | Read it again after Save and log a warning. |
 
 ## Code layout
@@ -42,7 +44,7 @@ Before Fakturama is touched, Python checks that:
 - there is at least one line, and the reference, SKU, description, ZIP, city, customer name and payment method are filled in
 - quantity is above 0, price is not negative, discount is 0 to 100, and VAT is above 0%
 - quantity × price, less the discount, gives each line total
-- the lines add up to the net total, and net plus VAT gives the gross total (VAT may be rounded per line or per rate, as real invoices do both)
+- the lines, less the order discount, plus shipping, give the net total, and net plus VAT gives the gross total (VAT may be rounded per line, per rate or once at the end, as real invoices do all three)
 - dates are real, and a PAID order has a payment date
 
 The maths uses `Decimal` and rounds half up, like Fakturama.
@@ -84,7 +86,7 @@ At the start, and whenever another window comes in front, the program minimizes 
    - More than one, or a conflict: stop.
    - None: create the payment method if it's missing, then the Debtor. Save, then select it from the Order.
 4. **Products, in image order.** Read the full product list and look for the exact SKU. If it's missing, make sure the VAT rate exists, create the product, then select it from the Order. The product's gross price is the net price plus VAT, without the line discount. Then fill in quantity, price, VAT and discount, and check the line.
-5. **Save the Order.** Read everything again, save once and find the Order in Documents. Then click Invoice under "Create a follow-up document". The toolbar's Invoice button would lose the link to the Order.
+5. **Save the Order.** Type the order discount and the shipping, if there are any. Read everything again, save once and find the Order in Documents. Then click Invoice under "Create a follow-up document". The toolbar's Invoice button would lose the link to the Order.
 6. **Finish the Invoice.** Check what was copied over and the payment method. If the order is PAID, tick paid and set the date and full amount. If not, leave it unticked. Save once, then check that the Invoice is right and the Order is still open. The two share a Cust.Ref., so I find each by its own number.
 
 ## Edge cases
@@ -92,14 +94,11 @@ At the start, and whenever another window comes in front, the program minimizes 
 - **Run fails halfway:** customers, products and VAT rates already saved are reused next time. The unsaved Order stays open for someone to look at.
 - **Different delivery address:** saved as a second address on a new customer. For an existing customer, the run stops, because changing their record is a business decision.
 - **Existing product with another price or description:** reused, and a different name is logged. The price is set on the order line anyway.
-- **Euro order shown with `$`:** the symbol comes from Windows settings, so I compare the numbers.
-- **Credit note:** negative prices are refused before Fakturama is touched.
 
 ## What I decided against
 
 - **An LLM clicking through the UI:** slow, costly and not the same every run.
-- **OCR on Fakturama's tables:** copying gives the exact text.
-- **Windows OCR as a backup for the image:** it got 26 of 28 fields on the clean sample and 20 of 28 on a photo-like copy. It read `CHR-ERG-01` as `CHR-ERG-OI`, which the maths can't catch.
+- **Windows OCR as a backup for the image:** it got 26 of 28 fields on the clean sample. It read `CHR-ERG-01` as `CHR-ERG-OI`, which the maths can't catch.
 - **Two models on every order:** doubles the cost, but it's the best next step for catching wrong SKUs and names.
 - **An LLM deciding what to do with unknown popups:** stopping is already safe. If I added it, it could only choose Stop or Cancel.
 - **Writing to the database:** skips Fakturama's own rules, and the task asks for UI automation.
@@ -108,4 +107,4 @@ At the start, and whenever another window comes in front, the program minimizes 
 
 The sample runs from the image to a paid Invoice on an empty database, in about 3 minutes. The README lists everything that was tested, what I skipped, and what I'd do with 3 more hours.
 
-This version refuses orders with order-level shipping or discounts, or with 0% VAT. It needs an English Fakturama with the light theme, can't continue a stopped run from the middle, and overwrites the clipboard.
+This version refuses orders with 0% VAT. It needs an English Fakturama with the light theme, can't continue a stopped run from the middle, and overwrites the clipboard.
