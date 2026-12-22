@@ -91,6 +91,8 @@ Not tested: the accuracy of the second model (`gemini-4-hydrogen` was busy every
 ## What I skipped or did differently
 
 - **Order-level shipping and discounts (step 4.2):** not supported. These orders are refused before Fakturama is touched.
+- **0% VAT:** refused too, because the brief only covers the "Standard rate" VAT code.
+- **New Contact and New product (steps 2.5, 3.7):** opened with the green + of their lists. The links on the left can fail with an internal error after a customer was picked in the Order.
 - **Payment method (step 2.10):** created before the new customer, not during it. An open customer tab doesn't show a new payment method.
 - **Product search (step 3.3):** the full product list is compared instead. The search picks a product by itself when one result is left, even if the SKU is only similar.
 - **E-mail:** Fakturama silently drops addresses with an unknown ending like `.test`, which the sample uses. The run logs a warning.

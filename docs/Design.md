@@ -26,19 +26,12 @@ I tried things on a running Fakturama 2.2.1 before choosing the design. These fi
 | The product selector picks a product by itself when a search leaves one result, even if the SKU is only similar. | Don't search there. Copy the full list and pick the exact SKU. |
 | Saving a new Order fails if the delivery address tab is in front. There is no popup. | Switch to the invoice address tab first. After saving, check that the `*` on the tab is gone. |
 | A new payment method doesn't show up in a customer tab that is already open. | Create the payment method first, then open the new customer. |
-| The "New product" link on the left fails after a customer was picked in an Order. | Use the green + of the list instead. |
+| The "New product" and "New Contact" links on the left can fail after a customer was picked in an Order. | Use the green + of the list instead. |
 | A customer's e-mail with an unknown ending, like `.test`, is dropped on Save without a message. | Read it again after Save and log a warning. |
 
 ## Code layout
 
-- `extract`: reads the image, checks the data and caches the result.
-- `ui`: finds controls, types and reads tables.
-- `guard`: watches for popups.
-- `runlog`: the log file, and the error that stops a run.
-- `main`: runs the workflow from Order to Invoice.
-- `tests`: tests for the data checks, the popup guard and the comparisons. They don't need Fakturama.
-
-Logs, screenshots and review files go into `runs/`, which is not committed.
+`extract` reads and checks the image, `ui` finds controls, types and reads tables, `guard` watches for popups, `runlog` writes the log and stops a run, and `main` runs the workflow. The tests cover the data checks, the popup guard and the comparisons, and don't need Fakturama. Logs, screenshots and review files go into `runs/`, which is not committed.
 
 ## Reading the image
 
@@ -60,11 +53,7 @@ A wrong answer and no answer are handled differently.
 
 **No answer.** If Google is busy or the call times out, the program tries the next API key at once, up to 3 keys, and then does the same with the other model. If nothing answers, it waits 2 seconds and goes round again, then 4, then 8. It gives up after 4 rounds or 3 minutes. I limit it to 3 keys because when Google is busy, more keys rarely help.
 
-Some errors have their own rule:
-
-- A key that is refused is dropped for the rest of the run.
-- When a rate limit is reached, it switches to the other model on the same key, because each model has its own limit. It doesn't move to another key, because Google's terms forbid getting around limits.
-- Any error it doesn't recognise stops the run.
+Some errors have their own rule: a refused key is dropped for the rest of the run, and an unknown error stops the run. When a rate limit is reached, it switches to the other model on the same key, because each model has its own limit. It doesn't move to another key, because Google's terms forbid getting around limits.
 
 If both answers fail the checks, or nobody answers, the program saves what it has and the reason to `review.json`. A person can fix or fill in the file and continue with `--from-json`, which runs the same checks again. Results that pass are cached by image, model, prompt and schema, and checked again when loaded, so repeat runs don't call the API.
 
@@ -100,10 +89,8 @@ At the start, and whenever another window comes in front, the program minimizes 
 
 ## Edge cases
 
-- **Same order sent twice:** stopped at step 1.
 - **Run fails halfway:** customers, products and VAT rates already saved are reused next time. The unsaved Order stays open for someone to look at.
 - **Different delivery address:** saved as a second address on a new customer. For an existing customer, the run stops, because changing their record is a business decision.
-- **Similar SKUs (`100` and `1001`):** only an exact match counts.
 - **Existing product with another price or description:** reused and logged. The price is set on the order line anyway.
 - **Euro order shown with `$`:** the symbol comes from Windows settings, so I compare the numbers.
 - **Credit note:** negative prices are refused before Fakturama is touched.
@@ -113,18 +100,12 @@ At the start, and whenever another window comes in front, the program minimizes 
 - **An LLM clicking through the UI:** slow, costly and not the same every run.
 - **OCR on Fakturama's tables:** copying gives the exact text.
 - **Windows OCR as a backup for the image:** it got 26 of 28 fields on the clean sample and 20 of 28 on a photo-like copy. It read `CHR-ERG-01` as `CHR-ERG-OI`, which the maths can't catch.
-- **Zooming into parts of the image:** a wrong SKU doesn't fail any check, so nothing would trigger the zoom. I'd add it only if real orders fail at `ultra_high`.
-- **Asking the model how sure it is:** those scores aren't reliable.
 - **Two models on every order:** doubles the cost, but it's the best next step for catching wrong SKUs and names.
 - **An LLM deciding what to do with unknown popups:** stopping is already safe. If I added it, it could only choose Stop or Cancel.
 - **Writing to the database:** skips Fakturama's own rules, and the task asks for UI automation.
 
-## Limits and next steps
+## Limits
 
-The sample runs from the image to a paid Invoice on an empty database, in about 3 minutes. An image with another layout, 3 products and 2 VAT rates worked too. The README lists everything that was tested.
+The sample runs from the image to a paid Invoice on an empty database, in about 3 minutes. The README lists everything that was tested, what I skipped, and what I'd do with 3 more hours.
 
-`gemini-4-hydrogen` was busy every time I tried, so I couldn't measure how well it reads.
-
-This version doesn't support order-level shipping or discounts (it refuses those orders), dark theme, a non-English Fakturama, or continuing a stopped run from the middle. It also overwrites the clipboard.
-
-With 3 more hours, I'd add shipping and order discounts, a second model to double-check SKUs and names, resuming a stopped run, and dark theme. I'd also test with crooked phone photos and other regional settings.
+This version refuses orders with order-level shipping or discounts, or with 0% VAT. It needs an English Fakturama with the light theme, can't continue a stopped run from the middle, and overwrites the clipboard.
