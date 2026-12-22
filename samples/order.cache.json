@@ -1,0 +1,64 @@
+{
+  "fingerprint": "79bd37f83aa3bbb5bd5fbea573586477f6882bdd08067a9560fc99a5cfecfaf3",
+  "order": {
+    "reference": "WEB-2026-0714-A17",
+    "order_date": "2026-07-14",
+    "currency": "EUR",
+    "debtor": {
+      "company": "Northstar Office GmbH",
+      "salutation": null,
+      "first_name": "Marta",
+      "last_name": "Klein",
+      "alias": "NORTHSTAR-BERLIN",
+      "email": "marta.klein@example.test",
+      "phone": "+49 30 5550 1420"
+    },
+    "billing": {
+      "additional_name": null,
+      "street": "Friedrichstrasse 88",
+      "address_specification": null,
+      "district": null,
+      "zip": "10117",
+      "city": "Berlin",
+      "country": "Germany"
+    },
+    "delivery": {
+      "additional_name": "Northstar Office Warehouse",
+      "street": "Beusselstrasse 44",
+      "address_specification": null,
+      "district": null,
+      "zip": "10553",
+      "city": "Berlin",
+      "country": "Germany"
+    },
+    "payment": {
+      "method": "Bank Transfer",
+      "status": "PAID",
+      "date": "2026-07-18"
+    },
+    "items": [
+      {
+        "sku": "CHR-ERG-01",
+        "description": "Ergonomic Desk Chair",
+        "quantity": "2",
+        "unit_price": "250.00",
+        "discount": "10",
+        "vat": "19",
+        "line_total": "450.00"
+      },
+      {
+        "sku": "MAT-DESK-02",
+        "description": "Anti-Fatigue Desk Mat",
+        "quantity": "3",
+        "unit_price": "40.00",
+        "discount": "0",
+        "vat": "19",
+        "line_total": "120.00"
+      }
+    ],
+    "other_charges": null,
+    "net_total": "570.00",
+    "vat_total": "108.30",
+    "gross_total": "678.30"
+  }
+}
