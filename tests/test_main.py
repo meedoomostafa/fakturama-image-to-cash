@@ -1,0 +1,53 @@
+"""The comparisons in main.py. Fakturama is not needed."""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+import main
+from extract import Address
+from runlog import Stop
+
+BOX = "Northstar Office GmbH\nMarta Klein\nFriedrichstrasse 88\nDE-10117 Berlin\nGermany"
+VAT_CELL = "VAT taxValue: [0.19] salesEqualizationTax: [null] code: [S] name: [VAT 19%]"
+
+
+def address(**changes):
+    parts = {"additional_name": None, "street": "Main 1", "address_specification": None,
+             "district": None, "zip": "10117", "city": "Berlin", "country": "Germany"}
+    return Address(**{**parts, **changes})
+
+
+def test_address_parts_are_found():
+    assert main.missing_parts(BOX, ["Northstar Office GmbH", "10117", "Berlin", None]) == []
+
+
+@pytest.mark.parametrize("part", ["Friedrichstrasse 8", "1011", "Hamburg"])
+def test_similar_address_parts_are_missing(part):
+    assert main.missing_parts(BOX, [part]) == [part]
+
+
+def test_same_place():
+    assert main.place(address()) == main.place(address(district="Mitte"))
+    assert main.place(address()) != main.place(address(street="Main 2"))
+
+
+def test_copied_cells():
+    assert main.vat_of(VAT_CELL) == 19
+    assert main.shown_date("Tue Jul 14 00:00:00 GMT+02:00 2026") == f"{date(2026, 7, 14):%b %d %Y}"
+    assert main.discount_of(["2.00", "A", "null", "", "", VAT_CELL, "USD 250", "-0.1", "USD 450"]) == 10
+
+
+def test_line_is_compared_with_the_image():
+    item = type("Item", (), dict(sku="A", quantity=Decimal(2), unit_price=Decimal("250.00"), vat=Decimal(19),
+                                 discount=Decimal(10), line_total=Decimal("450.00")))
+    row = ["2.00", "A", "null", "Chair", "", VAT_CELL, "USD 250", "-0.1", "USD 450"]
+    main.check_line(row, item, 1)
+    with pytest.raises(Stop, match="line 1"):
+        main.check_line(["3.00", *row[1:]], item, 1)
+
+
+def test_unknown_payment_method_is_not_created():
+    with pytest.raises(Stop, match="Cheque"):
+        main.create_payment("Cheque")
