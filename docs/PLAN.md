@@ -91,7 +91,7 @@ runs/              logs, screenshots, review files (not committed)
 keys.txt           Gemini API keys (not committed)
 ```
 
-- **Packages:** `uiautomation`, `google-genai` 3.12.0 (needs Python 3.11+), `pydantic`, `pillow`, and `pytest` for the tests. Installed with `uv sync`.
+- **Packages:** `uiautomation`, `google-genai` 3.12.0 (the project uses Python 3.12), `pydantic`, `pillow`, `psutil`, and `pytest` for the tests. Installed with `uv sync`.
 - **Sample image:** take it from the PDF (1489x2048). The copy in the `.md` is too small to read.
 - **API keys:** from `keys.txt` or the `GEMINI_API_KEY` environment variable only. Never in code, logs or the README.
 
@@ -307,12 +307,11 @@ Arithmetic proves numbers, not text. A misread name or SKU would pass, so the ru
 
 ### Reading a table: `read_rows(table)`
 
-1. If the list has a filter label, it must be blank.
-2. Check a strip across the first row, 22 to 37 px below the table's top, leaving out 6 px on the left and 20 px on the right. Multiply these sizes by `GetDpiForWindow / 96`. If no pixel is darker than 128, the table is empty: return no rows and don't press Ctrl+C. Log the value. This needs Fakturama's light theme.
-3. Click a text cell in the first row and check `focused_in(table)`. In the item table only, press Escape to leave the cell editor. In a popup, Escape would close it.
-4. Ctrl+A, note the clipboard sequence number, Ctrl+C, wait for the number to change, read the text.
-5. If the number didn't change, the text is empty or the column count is wrong, stop. Never treat it as "no rows".
-6. After a search, accept the result only when two reads at least 1 second apart agree. Reading "no rows" too early would create a duplicate.
+1. Check a strip across the first row, 22 to 37 px below the table's top, leaving out 6 px on the left and 20 px on the right. Multiply these sizes by `GetDpiForWindow / 96`. If no pixel is darker than 128, the table is empty: return no rows and don't press Ctrl+C. This needs Fakturama's light theme.
+2. Click a text cell in the first row and check `focused_in(table)`. In the item table only, press Escape to leave the cell editor. In a popup, Escape would close it.
+3. Ctrl+A, note the clipboard sequence number, Ctrl+C, wait for the number to change, read the text.
+4. If the number didn't change, the text is empty or the column count is wrong, stop. Never treat it as "no rows".
+5. After a search, accept the result only when two reads at least 1 second apart agree. Reading "no rows" too early would create a duplicate.
 
 ### Popup guard
 
@@ -342,7 +341,7 @@ class Guard(threading.Thread):                 # daemon thread; detects only, ne
         while self.alerts:
             handle_or_stop(self.alerts.popleft())
         if not foreground_is_fakturama():      # same process, so our own popups count
-            refocus_once_or_stop()
+            bring_back_or_stop()               # stops the fourth time
 
 @contextmanager
 def expect(name):                              # wraps a popup we open on purpose
@@ -380,7 +379,7 @@ The Order opens first and stays open while missing records are created (step 1.8
 | `resolve_debtor()`, `select_debtor()`, `create_debtor()` | 2.1-2.13 | Company, first name, name, ZIP and city are equal. The Order's address boxes contain the right billing and delivery parts. A new Debtor's additional name is read back before Save |
 | `find_payment()`, `create_payment()` | 2.10 | One exact row with the right payment code. Runs **before the New Debtor tab opens**, not during it as the brief says, because an open Debtor tab never shows the new method |
 | `ensure_vat()` | 3.4-3.6 | Name, value and code `S` match. Runs only when a product must be created, before New product opens |
-| `add_items()`, `select_product()` | 3.2-3.12 | Reads the full product list without searching. One row whose Item No. equals the SKU, picked by position. The new Order line then has that SKU. A different master price or name is logged and the product is reused |
+| `add_items()`, `select_product()` | 3.2-3.12 | Reads the full product list without searching. One row whose Item No. equals the SKU, picked by position. The new Order line then has that SKU. A product with another price or name is reused, and the other name is logged |
 | `fill_line()` | 3.13-3.16 | The copied row matches quantity, price, VAT, discount and line total |
 | `save_order()` | 4.1-4.5 | Just before Save, header, addresses, lines, discount 0%, shipping 0.00 and totals are read again. After Save, `*` is gone and Documents has one row with this number, date, Cust.Ref., open state and total |
 | `make_invoice()` | 4.6-5.4 | Cust.Ref., addresses, Order Date, `With VAT`, lines, totals and payment method match. If PAID, the date is right and Value equals the total. Everything is read again just before Save |
@@ -441,6 +440,7 @@ def missing_parts(shown, parts):
 | Existing payment method outside the mapping, such as Cash | Used as it is. Stop only if it would have to be created |
 | Several VAT rates | One VAT record per rate |
 | Someone uses the mouse or keyboard | Not supported. The focus and read-back checks stop the run instead of saving wrong data |
+| Someone left a category selected in the VAT or payment list | Not detected. A hidden record would look missing |
 | Clipboard locked by another program | Treated as a failed read, so the run stops |
 | Clipboard contents are overwritten | Accepted; note it in the README |
 | Display scaling | Import `uiautomation` first, because it turns on DPI awareness. Only 125% has been tested |

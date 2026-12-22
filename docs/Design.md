@@ -20,7 +20,7 @@ I tried things on a running Fakturama 2.2.1 before choosing the design. These fi
 | Setting Date or Net through UIA looks fine, then goes back to the old value. | Use real input, leave the field, then read it back. |
 | Search matches parts of words, and the list updates a moment later. | Wait for two identical reads at least 1 second apart, then compare the exact columns. |
 | The icons beside Addresses and Items have no names, and the green + next to them creates a new record. | Hover and read the tooltip ("Pick an address...") before clicking. |
-| Documents can open showing only unpaid invoices, which hides Orders. | Clear the filter every time and check that it is clear. |
+| Documents can open showing only unpaid invoices, which hides Orders. | Choose "Orders" or "Invoices" every time and check that the list shows it. |
 | The address box never shows the additional name, and hides the country for US addresses. | Compare the address part by part. Check the additional name in the Debtor editor. |
 | Payment is a dropdown inside the Miscellaneous tab, not its own tab. | Look for it there. |
 | The product selector picks a product by itself when a search leaves one result, even if the SKU is only similar. | Don't search there. Copy the full list and pick the exact SKU. |
@@ -63,7 +63,7 @@ The weak spot is text. The maths can catch a wrong number, but not a wrong SKU o
 
 **Finding controls.** I search only inside the active tab, by name, by the label next to the field, or by tooltip. Click positions come from the control's current place on screen, so nothing is hardcoded. Before typing, the program checks that the right field has focus. Text is sent as Unicode characters, so symbols like `{}` and a non-English keyboard layout cause no trouble. Two clicks on the same spot are at least 0.6 seconds apart, so Windows doesn't see a double-click. Otherwise the program waits for conditions, not for fixed times.
 
-**Reading tables.** The program checks that no filter is on and that the first row isn't empty. Then it copies the table and confirms that the clipboard really changed. A failed copy is an error. It is never treated as "no rows", because that could create a duplicate customer.
+**Reading tables.** The program checks that the first row isn't empty. Then it copies the table and confirms that the clipboard really changed. A failed copy is an error. It is never treated as "no rows", because that could create a duplicate customer.
 
 **Popups.** A background thread looks for new Fakturama windows every 200 ms. It only reports them and never clicks. There are two reasons: the "Save Parts" popup has OK as its default button, so closing it blindly could save bad data, and two threads using the mouse and keyboard would get in each other's way.
 
@@ -91,7 +91,7 @@ At the start, and whenever another window comes in front, the program minimizes 
 
 - **Run fails halfway:** customers, products and VAT rates already saved are reused next time. The unsaved Order stays open for someone to look at.
 - **Different delivery address:** saved as a second address on a new customer. For an existing customer, the run stops, because changing their record is a business decision.
-- **Existing product with another price or description:** reused and logged. The price is set on the order line anyway.
+- **Existing product with another price or description:** reused, and a different name is logged. The price is set on the order line anyway.
 - **Euro order shown with `$`:** the symbol comes from Windows settings, so I compare the numbers.
 - **Credit note:** negative prices are refused before Fakturama is touched.
 
