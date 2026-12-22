@@ -19,7 +19,7 @@ def desk(monkeypatch, tmp_path):
     monkeypatch.setattr(g, "title", lambda hwnd: popups.get(hwnd, ("", ""))[0])
     monkeypatch.setattr(g, "texts", lambda hwnd: popups.get(hwnd, ("", ""))[1])
     monkeypatch.setattr(g, "is_open", lambda hwnd: hwnd in popups)
-    monkeypatch.setattr(g, "press_ok", popups.pop)
+    monkeypatch.setattr(g, "press_button", lambda hwnd, name: popups.pop(hwnd))
     return popups
 
 

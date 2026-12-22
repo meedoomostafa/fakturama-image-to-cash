@@ -82,6 +82,7 @@ extract.py         data model, LLM calls, cache, checks, review file
 ui.py              find, click, type, read tables
 guard.py           popup guard
 runlog.py          log file, run folder, the Stop error
+database.py        starts Fakturama with an empty database (--new-database)
 tests/             offline tests
 samples/           order.png, its cached answer, and order.json checked by hand
 docs/              Design.md, PLAN.md, screenshots
@@ -95,7 +96,8 @@ keys.txt           Gemini API keys (not committed)
 - **API keys:** from `keys.txt` or the `GEMINI_API_KEY` environment variable only. Never in code, logs, the README or the recording.
 
 ```powershell
-uv run main.py samples/order.png                        # normal run
+uv run main.py samples/order.png                        # continue on the current database
+uv run main.py samples/order.png --new-database         # move the old database aside, start empty
 uv run main.py samples/order.png --fresh                # ignore the cached answer
 uv run main.py samples/order.png --debug                # also log every click, key and table read
 uv run main.py --from-json runs/<time>/review.json      # continue from a corrected file

@@ -136,7 +136,7 @@ class Guard(threading.Thread):
         log(f"popup '{name}': {body}")
         if NET_NOTICE not in f"{name} {body}":
             stop(f"unexpected popup '{name}': {body}")
-        press_ok(hwnd)
+        press_button(hwnd, "OK")
         self.seen.discard(hwnd)
 
     def keep_in_front(self):
@@ -179,12 +179,12 @@ class Guard(threading.Thread):
             self.expected = None
 
 
-def press_ok(hwnd):
-    """Click OK on exactly this popup and wait until it is gone."""
-    ok = next((child for child in children(hwnd) if title(child).replace("&", "") == "OK"), None)
-    if not ok:
-        stop(f"the popup '{title(hwnd)}' has no OK button")
-    user32.PostMessageW(ok, BM_CLICK, 0, 0)
+def press_button(hwnd, name):
+    """Click a button of exactly this popup and wait until the popup is gone."""
+    button = next((child for child in children(hwnd) if title(child).replace("&", "") == name), None)
+    if not button:
+        stop(f"the popup '{title(hwnd)}' has no {name} button")
+    user32.PostMessageW(button, BM_CLICK, 0, 0)
     deadline = time.monotonic() + 5
     while is_open(hwnd):
         if time.monotonic() > deadline:

@@ -6,6 +6,7 @@ import sys
 import traceback
 from decimal import Decimal
 
+import database
 import runlog
 import ui
 from extract import cents, extract, from_json
@@ -60,10 +61,7 @@ def shown_date(text):
 
 def preflight(order):
     ui.connect()
-    tabs = [c.Name for c in ui.controls(ui.editor()) if c.ControlTypeName == "TabItemControl"]
-    unfinished = [name for name in tabs if name.startswith(("*", "New "))]
-    if unfinished:
-        stop(f"close these tabs in Fakturama first: {', '.join(unfinished)}")
+    ui.stop_if_unfinished()
     for kind in ("Orders", "Invoices"):
         for row in documents(kind):
             if row["reference"] == order.reference:
@@ -462,8 +460,10 @@ def show(order):
     log(f"total: {order.net_total} + {order.vat_total} = {order.gross_total} {order.currency or ''}")
 
 
-def run(order):
+def run(order, new_database=False):
     show(order)
+    if new_database:
+        database.start_new()
     preflight(order)
     order_number = open_order(order)
     resolve_debtor(order)
@@ -480,6 +480,8 @@ def main():
     parser.add_argument("image", nargs="?", help="the order image")
     parser.add_argument("--from-json", metavar="FILE", help="use data corrected by hand")
     parser.add_argument("--fresh", action="store_true", help="ignore the cached answer")
+    parser.add_argument("--new-database", action="store_true",
+                        help="start with an empty database, the old one is moved aside")
     parser.add_argument("--debug", action="store_true", help="log every click, key and table read")
     args = parser.parse_args()
     runlog.DEBUG = args.debug
@@ -488,7 +490,8 @@ def main():
         parser.error("give an image or --from-json FILE")
 
     try:
-        run(from_json(args.from_json) if args.from_json else extract(args.image, args.fresh))
+        order = from_json(args.from_json) if args.from_json else extract(args.image, args.fresh)
+        run(order, args.new_database)
     except Stop as error:
         log(f"STOPPED: {error}")
     except Exception:

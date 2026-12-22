@@ -474,6 +474,24 @@ def popup_window(name):
     return next((window for window in windows("#32770") if window.Name == name), None)
 
 
+def tabs():
+    return [c for c in controls(editor()) if c.ControlTypeName == "TabItemControl"]
+
+
+def stop_if_unfinished():
+    unfinished = [tab.Name for tab in tabs() if tab.Name.startswith(("*", "New "))]
+    if unfinished:
+        stop(f"close these tabs in Fakturama first: {', '.join(unfinished)}")
+
+
+def close_all_tabs():
+    """Close the saved records. Only the start page stays open."""
+    if len(tabs()) > 1:
+        click(tabs()[0])
+        press("{Ctrl}{Shift}w")
+        wait(lambda: len(tabs()) <= 1, "all tabs to close")
+
+
 def close_tab(name):
     """Close a saved editor tab."""
     go_to_tab(name)

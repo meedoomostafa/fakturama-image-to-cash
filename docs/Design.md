@@ -31,7 +31,7 @@ I tried things on a running Fakturama 2.2.1 before choosing the design. These fi
 
 ## Code layout
 
-`extract` reads and checks the image, `ui` finds controls, types and reads tables, `guard` watches for popups, `runlog` writes the log and stops a run, and `main` runs the workflow. The tests cover the data checks, the popup guard and the comparisons, and don't need Fakturama. Logs, screenshots and review files go into `runs/`, which is not committed.
+`extract` reads and checks the image, `ui` finds controls, types and reads tables, `database` starts Fakturama with an empty database for `--new-database`, `guard` watches for popups, `runlog` writes the log and stops a run, and `main` runs the workflow. The tests cover the data checks, the popup guard and the comparisons, and don't need Fakturama. Logs, screenshots and review files go into `runs/`, which is not committed.
 
 ## Reading the image
 

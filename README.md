@@ -22,7 +22,8 @@ You can also put keys in a `keys.txt` file beside `main.py`, one per line. Git i
 Open Fakturama, close any unsaved tabs, then:
 
 ```powershell
-uv run main.py samples/order.png                     # normal run
+uv run main.py samples/order.png                     # continue on the current database
+uv run main.py samples/order.png --new-database      # start on a new, empty database
 uv run main.py samples/order.png --fresh             # ask Gemini again, ignore the cached answer
 uv run main.py samples/order.png --debug             # also log every click, key and table read
 uv run main.py --from-json samples/order.json        # skip Gemini, use checked data
@@ -33,6 +34,8 @@ The run minimizes the other windows and brings Fakturama to the front by itself.
 
 The sample's answer is cached in `samples/order.cache.json`, so the first command works without a key.
 
+`--new-database` closes Fakturama, moves the `Database` folder to `Database.old-<time>` and starts Fakturama again, which then creates an empty database. Nothing is deleted. To go back, close Fakturama and rename the old folder to `Database`.
+
 Each run writes its log and a screenshot to `runs/<time>/`.
 
 ### If it stops
@@ -41,7 +44,7 @@ Each run writes its log and a screenshot to `runs/<time>/`.
 |---|---|
 | The image couldn't be read | Correct `runs/<time>/review.json` and run it with `--from-json` |
 | Close these tabs first | Close the unsaved tabs in Fakturama |
-| ... already exists as PO000001 | The Order was saved before. If only the Invoice is missing, create it by hand from that Order |
+| ... already exists as PO000001 | The Order was saved before. If only the Invoice is missing, create it by hand from that Order. For a demo, use `--new-database` |
 | Unexpected popup | Read it in Fakturama, close it, then start again |
 
 Customers, products and VAT rates that were already saved are reused by the next run.
