@@ -1,0 +1,3 @@
+- If critical desicion ask me (the owner).
+- utilize already existing libraries by researching if the function you want to do is already exist or not, to avoid re-inventing the wheel.
+- utilize related skills in building, coding, stuff.

@@ -1,0 +1,9 @@
+# secrets and run output
+keys.txt
+.env
+runs/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
