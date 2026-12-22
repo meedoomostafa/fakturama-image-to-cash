@@ -60,6 +60,13 @@ def controls(root=None):
     return [control for control, _ in uia.WalkControl(root)]
 
 
+def windows(class_name):
+    """Fakturama's open windows of one class: dropdown lists, menus, tooltips, popups."""
+    return [uia.ControlFromHandle(hwnd) for hwnd in children()
+            if class_of(hwnd) == class_name and process_of(hwnd) == guard.pid
+            and user32.IsWindowVisible(hwnd)]
+
+
 def find(kind, name, root=None):
     """The control with this type and name, or None."""
     return next((c for c in controls(root) if c.ControlTypeName == f"{kind}Control"
@@ -101,7 +108,7 @@ def beside(label, kind="Edit", index=0, root=None):
     """
     found = controls(root or editor())
     labels = [c.BoundingRectangle for c in found
-              if c.ControlTypeName == "TextControl" and c.Name == label]
+              if c.ControlTypeName in ("TextControl", "CheckBoxControl") and c.Name == label]
     fields = [(c.BoundingRectangle, c) for c in found if c.ControlTypeName == f"{kind}Control"]
     best = None
     for text in labels:
@@ -118,7 +125,7 @@ def field(label, kind="Edit", index=0, root=None):
 
 
 def value(control):
-    return control.GetValuePattern().Value
+    return control.GetValuePattern().Value.strip()  # some dropdown texts end with a space
 
 
 def scale():
@@ -160,8 +167,7 @@ def type_text(text):
     time.sleep(0.1)
 
 
-def focused_in(control):
-    """True if the keyboard goes to this control or to an editor inside it."""
+def focused_window():
     class GuiInfo(ctypes.Structure):
         _fields_ = [("size", ctypes.c_ulong), ("flags", ctypes.c_ulong),
                     *[(name, ctypes.c_void_p) for name in
@@ -170,7 +176,12 @@ def focused_in(control):
     info = GuiInfo(size=ctypes.sizeof(GuiInfo))
     thread = user32.GetWindowThreadProcessId(main_window, None)
     user32.GetGUIThreadInfo(thread, ctypes.byref(info))
-    hwnd = info.focus
+    return info.focus
+
+
+def focused_in(control):
+    """True if the keyboard goes to this control or to an editor inside it."""
+    hwnd = focused_window()
     while hwnd:
         if hwnd == control.NativeWindowHandle:
             return True
@@ -240,22 +251,8 @@ def pick(label, option, index=0):
 
 
 def option_of(option):
-    for hwnd in children():
-        if class_of(hwnd) == "ComboLBox" and user32.IsWindowVisible(hwnd):
-            return find("ListItem", option, uia.ControlFromHandle(hwnd))
-
-
-def options(label, index=0):
-    """All options of a dropdown."""
-    combo = field(label, "ComboBox", index)
-    click(combo)
-    for hwnd in children():
-        if class_of(hwnd) == "ComboLBox" and user32.IsWindowVisible(hwnd):
-            names = [c.Name for c in controls(uia.ControlFromHandle(hwnd))
-                     if c.ControlTypeName == "ListItemControl"]
-            press("{Esc}")
-            return names
-    stop(f"the list '{label}' didn't open")
+    return next((c for box in windows("ComboLBox") for c in controls(box)
+                 if c.Name.strip() == option), None)
 
 
 def icon(label, tooltip):
@@ -271,10 +268,8 @@ def icon(label, tooltip):
             time.sleep(0.03)
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
-            for hwnd in children():
-                if (class_of(hwnd) == "tooltips_class32" and user32.IsWindowVisible(hwnd)
-                        and tooltip in uia.ControlFromHandle(hwnd).Name):
-                    return picture
+            if any(tooltip in window.Name for window in windows("tooltips_class32")):
+                return picture
             time.sleep(0.05)
     stop(f"no icon '{tooltip}' beside '{label}'")
 
@@ -322,14 +317,15 @@ def copy_rows(grid):
     return rows
 
 
-def read_rows(grid, in_cell_editor=False):
+def read_rows(grid, item_table=False):
     """Every row of a table, also those scrolled out of view."""
     guard.check()
     if not has_rows(grid):
         return []
-    click_first_row(grid)
-    if in_cell_editor:
-        press("{Esc}")  # only in the item table: a popup would close
+    if item_table:
+        leave_cell(grid)  # not for other tables: Esc would close a popup
+    else:
+        click_first_row(grid)
     press("{Ctrl}a")
     return copy_rows(grid)
 
@@ -355,6 +351,43 @@ def select_row(grid, index, row):
         stop(f"could not select the row {row}")
 
 
+def open_row(grid, index, name):
+    """Open a record from a list with a double-click and wait for its tab."""
+    box, zoom = grid.BoundingRectangle, scale()
+    x, y = box.left + int(190 * zoom), box.top + int((30 + 20 * index) * zoom)  # rows are 20 px high
+    guard.check()
+    uia.Click(x, y, waitTime=0.05)
+    uia.Click(x, y, waitTime=0.1)
+    wait(lambda: tab_title() == name, f"the tab '{name}'")
+
+
+def enter_cell(number):
+    """Type into the open table cell."""
+    press("{Ctrl}a")
+    type_text(str(number))
+    press("{Enter}")
+
+
+def leave_cell(grid):
+    """Give the item table the keyboard, with no cell being edited."""
+    if not focused_in(grid):
+        click_first_row(grid)
+        time.sleep(0.7)  # the cell editor opens only after the double-click time has passed
+    press("{Esc}")
+    wait(lambda: focused_window() == grid.NativeWindowHandle, "the item table", 3)
+
+
+def set_cell(grid, line, column, number):
+    """Go to a cell of the item table with the keyboard and type a number."""
+    leave_cell(grid)
+    press("{Ctrl}{Home}")
+    if line > 1:
+        press(f"{{Down {line - 1}}}")
+    press(f"{{Right {column}}}")
+    type_text(str(number))
+    press("{Enter}")
+
+
 # ---------- tabs, lists and popups ----------
 
 def open_list(name):
@@ -374,12 +407,11 @@ def search(area, text):
 
 
 def go_to_tab(name):
-    """Bring an open editor tab to the front."""
-    if tab_title().lstrip("*") != name:
-        tab = next((c for c in controls(editor()) if c.ControlTypeName == "TabItemControl"
-                    and c.Name.lstrip("*") == name), None)
-        click(tab or stop(f"the tab '{name}' is not open"))
-        wait(lambda: tab_title().lstrip("*") == name, f"the tab '{name}'")
+    """Bring an open editor tab to the front and give it the keyboard."""
+    tab = next((c for c in controls(editor()) if c.ControlTypeName == "TabItemControl"
+                and c.Name.lstrip("*") == name), None)
+    click(tab or stop(f"the tab '{name}' is not open"))
+    wait(lambda: tab_title().lstrip("*") == name, f"the tab '{name}'")
 
 
 def save():
@@ -413,18 +445,13 @@ def popup(name):
 
 
 def popup_window(name):
-    for hwnd in children():
-        if class_of(hwnd) == "#32770" and process_of(hwnd) == guard.pid and title(hwnd) == name:
-            return uia.ControlFromHandle(hwnd)
+    return next((window for window in windows("#32770") if window.Name == name), None)
 
 
 def close_tab(name):
-    """Close a saved editor tab through File > Close."""
+    """Close a saved editor tab."""
     go_to_tab(name)
-    click(need("MenuItem", "File"))
-    menu = wait(lambda: next((uia.ControlFromHandle(hwnd) for hwnd in children()
-                              if class_of(hwnd) == "#32768"), None), "the File menu", 3)
-    click(need("MenuItem", "Close", menu))
+    press("{Ctrl}w")
     wait(lambda: tab_title() != name, f"the tab '{name}' to close")
 
 

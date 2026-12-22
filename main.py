@@ -1,0 +1,469 @@
+"""Turn one order image into a saved Order and a linked Invoice in Fakturama."""
+
+import argparse
+import re
+import sys
+import traceback
+from decimal import Decimal
+
+import ui
+from extract import cents, extract, from_json
+from runlog import RUN, Stop, log, stop
+
+PAYMENT_CODES = {"Bank Transfer": "Credit transfer", "Credit Card": "Credit card",
+                 "SEPA Direct Debit": "SEPA direct debit"}
+PAYMENT_CODE_LABEL = "!editorPaymentPaymentcode!"  # Fakturama really shows this text
+STANDARD_RATE = "S (Standard rate)"
+OPEN_ORDER, PAID_INVOICE = "COMMAND_ORDER_PENDING", "COMMAND_CHECKED"
+
+
+# ---------- documents ----------
+
+def documents(kind):
+    """Rows of all "Orders" or all "Invoices". The list may open with another filter."""
+    area = ui.open_list("Documents")
+    ui.search(area, "")
+    entry = ui.find("TreeItem", kind, area)
+    if not entry:
+        return []  # the tree shows a kind only when such a document exists
+    ui.click(entry)
+    ui.wait(lambda: ui.find("Text", kind, area), f"the filter '{kind}'")
+    names = ("icon", "number", "date", "customer", "reference", "state", "total", "printed")
+    return [dict(zip(names, row)) for row in ui.read_stable(ui.table(area))]
+
+
+def saved_document(kind, number, order, state):
+    """Prove that the document is in the list with the right values."""
+    rows = ui.wait(lambda: [row for row in documents(kind) if row["number"] == number],
+                   f"{number} in the list {kind}", 20)
+    if len(rows) != 1:
+        stop(f"{number} is listed {len(rows)} times")
+    row = rows[0]
+    wrong = [text for text, ok in {
+        f"reference {row['reference']}": row["reference"] == order.reference,
+        f"total {row['total']}": cents(ui.to_number(row["total"])) == order.gross_total,
+        f"state {row['state']}": (row["state"] == state),
+    }.items() if not ok]
+    if wrong:
+        stop(f"{number} was saved with a wrong {', '.join(wrong)}")
+    return row
+
+
+def shown_date(text):
+    """'Tue Jul 14 00:00:00 GMT+02:00 2026' becomes 'Jul 14 2026'."""
+    words = text.split()
+    return f"{words[1]} {words[2]} {words[-1]}"
+
+
+# ---------- start ----------
+
+def preflight(order):
+    ui.connect()
+    tabs = [c.Name for c in ui.controls(ui.editor()) if c.ControlTypeName == "TabItemControl"]
+    unfinished = [name for name in tabs if name.startswith(("*", "New "))]
+    if unfinished:
+        stop(f"close these tabs in Fakturama first: {', '.join(unfinished)}")
+    for kind in ("Orders", "Invoices"):
+        for row in documents(kind):
+            if row["reference"] == order.reference:
+                stop(f"{order.reference} already exists as {row['number']}")
+
+
+def open_order(order):
+    ui.click(ui.need("Button", "Create: New Order"))
+    ui.wait(lambda: ui.tab_title() == "New Order", "the New Order tab")
+    ui.set_date("Date", order.order_date)
+    ui.set_text("Cust.Ref.", order.reference)
+    ui.pick("Date", "Net")  # the price mode has no label of its own, it is beside the date
+    check_header(order)
+    return ui.value(ui.field("No."))
+
+
+def check_header(order):
+    ui.confirm("Cust.Ref.", order.reference)
+    ui.confirm("Date", "Net", "ComboBox")
+    ui.confirm("VAT", "With VAT", "ComboBox")
+    ui.need("Text", "Total Net", ui.editor())  # shows that Net is really active
+
+
+# ---------- customer ----------
+
+def resolve_debtor(order):
+    if not select_debtor(order):
+        method = find_payment(order.payment.method) or create_payment(order.payment.method)
+        create_debtor(order, method)
+        ui.go_to_tab("New Order")
+        if not select_debtor(order):
+            stop("the new customer can't be selected from the Order")
+    check_addresses(order)
+
+
+def select_debtor(order):
+    """Select the customer in the Order. Returns False if there is no exact match."""
+    person = order.debtor
+    wanted = [person.first_name, person.last_name, person.company,
+              order.billing.zip, order.billing.city]
+    with ui.popup("Select the address") as window:
+        ui.click(ui.icon("Addresses", "Pick an address"))
+        popup = window()
+        grid = ui.table(popup)
+        ui.search(popup, person.company or person.last_name)
+        rows = ui.read_stable(grid)
+        matches = [i for i, row in enumerate(rows) if row[1:6] == [text or "null" for text in wanted]]
+        if len(matches) > 1:
+            stop(f"{len(matches)} customers match {person.company or person.last_name}")
+        if matches:
+            ui.select_row(grid, matches[0], rows[matches[0]])
+        ui.click(ui.need("Button", "OK" if matches else "Cancel", popup))
+    log("customer selected" if matches else "customer not found")
+    return bool(matches)
+
+
+def find_payment(method):
+    """The description of an existing payment method (dropdowns show it), or None."""
+    area = ui.open_list("terms of payment")
+    ui.search(area, method)
+    grid = ui.table(area)
+    rows = ui.read_stable(grid)
+    matches = [i for i, row in enumerate(rows) if row[1] == method]
+    if not matches:
+        return None
+    if len(matches) > 1:
+        stop(f"payment method '{method}' exists {len(matches)} times")
+    if method in PAYMENT_CODES:
+        ui.open_row(grid, matches[0], method)
+        ui.confirm(PAYMENT_CODE_LABEL, PAYMENT_CODES[method], "ComboBox")
+        ui.close_tab(method)
+    return rows[matches[0]][2]
+
+
+def create_payment(method):
+    if method not in PAYMENT_CODES:
+        stop(f"no payment code is known for the new method '{method}'")
+    ui.new_record(ui.open_list("terms of payment"))
+    ui.wait(lambda: ui.tab_title() == "New Term of Payment", "the new payment tab")
+    ui.set_text("Name", method)
+    ui.set_text("Description", method)
+    ui.pick(PAYMENT_CODE_LABEL, PAYMENT_CODES[method])
+    for label in ("Cash discount", "Discount Days", "Net Days"):
+        ui.confirm(label, Decimal(0))
+    ui.save()
+    ui.close_tab(method)
+    return method
+
+
+def create_debtor(order, payment):
+    person, delivery = order.debtor, order.delivery
+    second_address = delivery and place(delivery) != place(order.billing)
+    ui.click(ui.need("Text", "New Contact"))
+    ui.wait(lambda: ui.tab_title() == "New Debtor", "the New Debtor tab")
+    fill({"Company": person.company, "First Name Last Name": person.first_name})
+    if person.last_name:
+        ui.set_text("First Name Last Name", person.last_name, index=1)
+    if person.salutation:
+        ui.pick("Salutation", person.salutation)
+
+    fill_address(order.billing, ["Invoice addr."] if second_address else ["Invoice addr.", "Delivery addr."])
+    fill({"E-Mail": person.email, "Telephone": person.phone})
+    if second_address:
+        ui.click(ui.need("Button", "+", ui.editor()))
+        ui.need("TabItem", "additional address #1", ui.editor())
+        fill_address(delivery, ["Delivery addr."])
+
+    ui.click(ui.need("TabItem", "Miscellaneous", ui.editor()))
+    ui.field("Alias name")
+    fill({"Alias name": person.alias})
+    ui.confirm("Discount", Decimal(0))
+    ui.pick("Net or Gross", "Net")
+    ui.pick("Payment", payment)
+    ui.save()
+    ui.close_tab(ui.tab_title())
+
+
+def place(address):
+    """What makes two printed addresses the same place."""
+    return address.additional_name, address.street, address.zip, address.city, address.country
+
+
+def fill(fields):
+    for label, text in fields.items():
+        if text:
+            ui.set_text(label, text)
+
+
+def fill_address(address, roles):
+    fill({"additional name": address.additional_name, "Street": address.street,
+          "Address specification": address.address_specification, "district": address.district})
+    ui.set_text("ZIP - City", address.zip)
+    ui.set_text("ZIP - City", address.city, index=1)
+    ui.pick("Country", address.country)
+    with ui.popup("") as window:  # the small list of roles has no title
+        ui.click(ui.field("address type", "Button"))
+        popup = window()
+        for role in roles:
+            ui.click(ui.need("CheckBox", role, popup))
+        ui.click(ui.field("additional name"))  # clicking elsewhere closes it
+    ui.confirm("address type", ", ".join(roles))
+
+
+def check_addresses(order):
+    """Compare the printed parts with the address boxes of the Order or Invoice.
+
+    Fakturama formats the address itself and never shows the additional name.
+    """
+    printed = [("Invoice addr.", order.billing, order.debtor.company or order.debtor.last_name)]
+    if order.delivery:
+        printed.append(("Delivery addr.", order.delivery, None))
+    for tab, address, name in printed:
+        entry = ui.find("TabItem", tab, ui.editor())
+        if not entry:
+            if place(order.delivery) == place(order.billing):
+                continue  # one address with both roles has only one tab
+            stop(f"the customer has no '{tab}'")
+        ui.click(entry)
+        box = ui.wait(lambda: ui.find("Tab", tab, ui.editor()), f"the tab '{tab}'")
+        shown = ui.value(ui.need("Edit", "", box))
+        country = None if address.country == "United States" else address.country  # never shown
+        missing = missing_parts(shown, [name, address.street, address.zip, address.city, country])
+        if missing:
+            stop(f"'{tab}' in Fakturama doesn't show {', '.join(missing)}")
+    ui.click(ui.need("TabItem", "Invoice addr.", ui.editor()))
+
+
+def missing_parts(shown, parts):
+    shown = " ".join(shown.split())
+    return [part for part in parts
+            if part and not re.search(rf"(?<!\w){re.escape(part)}(?!\w)", shown)]
+
+
+# ---------- products ----------
+
+def add_items(order):
+    for number, item in enumerate(order.items, 1):
+        if not select_product(item, number):
+            create_product(item, ensure_vat(item.vat))
+            ui.go_to_tab("New Order")
+            if not select_product(item, number):
+                stop(f"the new product {item.sku} can't be selected from the Order")
+        fill_line(item, number)
+
+
+def select_product(item, number):
+    """Add the product to the Order. Returns False if the SKU doesn't exist.
+
+    The search box is never used: it picks a product by itself as soon as one is left,
+    even when the SKU is only similar.
+    """
+    with ui.popup("Select a product") as window:
+        ui.click(ui.icon("Items", "Pick an item"))
+        popup = window()
+        grid = ui.table(popup)
+        rows = ui.read_stable(grid)
+        matches = [i for i, row in enumerate(rows) if row[0] == item.sku]
+        if len(matches) > 1:
+            stop(f"{len(matches)} products have the SKU {item.sku}")
+        if matches:
+            row = rows[matches[0]]
+            if vat_of(row[5]) != item.vat:
+                stop(f"{item.sku} has {vat_of(row[5])}% VAT in Fakturama, the image says {item.vat}%")
+            if row[1] != item.description:
+                log(f"{item.sku} is called '{row[1]}' in Fakturama, using it anyway")
+            ui.select_row(grid, matches[0], row)
+        ui.click(ui.need("Button", "OK" if matches else "Cancel", popup))
+    log(f"line {number}: {item.sku} " + ("selected" if matches else "not found"))
+    return bool(matches)
+
+
+def vat_of(cell):
+    """A copied VAT cell is a long text with 'taxValue: [0.19]'."""
+    return Decimal(re.search(r"taxValue: \[([\d.]+)\]", cell)[1]) * 100
+
+
+def ensure_vat(rate):
+    """Return the description of the VAT rate (dropdowns show it). Create it if missing."""
+    name = f"VAT {rate.normalize():f}%"
+    area = ui.open_list("VATs")
+    ui.search(area, name)
+    grid = ui.table(area)
+    rows = ui.read_stable(grid)
+    matches = [i for i, row in enumerate(rows) if row[1] == name]
+    if len(matches) > 1:
+        stop(f"'{name}' exists {len(matches)} times")
+    if matches:
+        row = rows[matches[0]]
+        ui.open_row(grid, matches[0], name)
+        ui.confirm("Value", rate)
+        ui.confirm("VAT code (E-Invoice)", STANDARD_RATE, "ComboBox")
+        ui.close_tab(name)
+        return row[2]
+
+    ui.new_record(area)
+    ui.wait(lambda: ui.tab_title().lstrip("*") == "New TAX Rate", "the new VAT tab")
+    ui.set_text("Name", name)
+    ui.set_text("Description", name)
+    ui.set_text("Value", rate)
+    ui.confirm("VAT code (E-Invoice)", STANDARD_RATE, "ComboBox")
+    ui.save()
+    ui.close_tab(name)
+    return name
+
+
+def create_product(item, vat):
+    ui.click(ui.need("Text", "New product"))
+    ui.wait(lambda: ui.tab_title() == "New product", "the New product tab")
+    ui.set_text("Item Number", item.sku)
+    ui.set_text("Name", item.description)
+    ui.set_text("Description", item.description)
+    ui.set_text("Price (gross)", cents(item.unit_price * (1 + item.vat / 100)))
+    ui.pick("VAT", vat)
+    ui.confirm("cost price (net)", Decimal(0))
+    ui.confirm("Stock", Decimal(0))
+    ui.save()
+    ui.close_tab(ui.tab_title())
+
+
+# ---------- order lines and totals ----------
+
+QUANTITY, SKU, VAT, PRICE, DISCOUNT, TOTAL = 0, 1, 5, 6, 7, 8  # copied columns
+
+
+def items_table():
+    return ui.field("Items", "Pane", index=1)  # the first pane is only a frame
+
+
+def fill_line(item, number):
+    """Fill the newest line. Fakturama has already opened its quantity cell."""
+    grid = items_table()
+    ui.wait(lambda: ui.focused_in(grid), "the quantity cell", 3)
+    ui.enter_cell(item.quantity)
+    ui.set_cell(grid, number, PRICE, item.unit_price)
+    ui.set_cell(grid, number, DISCOUNT, item.discount)
+    rows = ui.read_rows(grid, item_table=True)
+    if len(rows) != number:
+        stop(f"the Order has {len(rows)} lines instead of {number}")
+    check_line(rows[-1], item, number)
+
+
+def check_line(row, item, number):
+    shown = (row[SKU], ui.to_number(row[QUANTITY]), ui.to_number(row[PRICE]), vat_of(row[VAT]),
+             abs(ui.to_number(row[DISCOUNT])) * 100, cents(ui.to_number(row[TOTAL])))
+    wanted = (item.sku, item.quantity, item.unit_price, item.vat, item.discount, item.line_total)
+    if shown != wanted:
+        stop(f"line {number} shows {[str(v) for v in shown]} instead of {[str(v) for v in wanted]}")
+
+
+def check_document(order):
+    """Everything that an Order and its Invoice have in common, read again before saving."""
+    check_header(order)
+    check_addresses(order)
+    rows = ui.read_rows(items_table(), item_table=True)
+    if len(rows) != len(order.items):
+        stop(f"the document has {len(rows)} lines instead of {len(order.items)}")
+    for number, (row, item) in enumerate(zip(rows, order.items), 1):
+        check_line(row, item, number)
+    ui.confirm("Discount", Decimal(0))
+    ui.confirm("Shipping", "Free of shipping costs", "ComboBox")
+    ui.confirm("Shipping", Decimal(0), index=1)
+    ui.confirm("Total Net", order.net_total)
+    ui.confirm("VAT", order.vat_total)
+    ui.confirm("Total", order.gross_total)
+
+
+# ---------- save, invoice, verify ----------
+
+def save_order(order, number):
+    ui.confirm_date("Date", order.order_date)
+    check_document(order)
+    ui.save()
+    row = saved_document("Orders", number, order, OPEN_ORDER)
+    wanted = f"{order.order_date:%b %d %Y}"
+    if shown_date(row["date"]) != wanted:
+        stop(f"{number} was saved with the date {shown_date(row['date'])} instead of {wanted}")
+
+
+def make_invoice(order, order_number):
+    ui.go_to_tab(order_number)
+    follow_up = ui.need("Group", "Create a follow-up document", ui.editor())
+    ui.click(ui.need("Button", "Invoice", follow_up))  # the toolbar's button would lose the link
+    ui.wait(lambda: ui.tab_title().lstrip("*") == "New Invoice", "the New Invoice tab")
+    number = ui.value(ui.field("No."))
+
+    method = order.payment.method
+    if ui.value(ui.field("paid", "ComboBox")) != method:
+        description = find_payment(method) or stop(f"payment method '{method}' doesn't exist")
+        ui.go_to_tab("New Invoice")
+        ui.pick("paid", description)
+        method = description
+    if order.payment.paid:
+        ui.click(ui.need("CheckBox", "paid", ui.editor()))
+        ui.set_date("at", order.payment.date)
+
+    check_document(order)
+    ui.confirm_date("Order Date", order.order_date)
+    ui.confirm("paid", method, "ComboBox")
+    if order.payment.paid:
+        ui.confirm_date("at", order.payment.date)
+        ui.confirm("Value", order.gross_total)
+    ui.save()
+    return number
+
+
+def verify(order, order_number, invoice_number):
+    state = PAID_INVOICE if order.payment.paid else "COMMAND_ERROR"
+    saved_document("Invoices", invoice_number, order, state)
+    saved_document("Orders", order_number, order, OPEN_ORDER)
+
+
+# ---------- run ----------
+
+def show(order):
+    """Print what was read, so a person can spot a wrong name or SKU."""
+    log(f"order {order.reference} of {order.order_date}, {order.payment.method}, {order.payment.status}")
+    log(f"customer: {', '.join(str(v) for v in order.debtor.model_dump().values() if v)}")
+    for item in order.items:
+        log(f"item: {item.quantity} x {item.sku} {item.description}, {item.unit_price} net, "
+            f"-{item.discount}%, VAT {item.vat}% = {item.line_total}")
+    log(f"total: {order.net_total} + {order.vat_total} = {order.gross_total} {order.currency or ''}")
+
+
+def run(order):
+    show(order)
+    preflight(order)
+    order_number = open_order(order)
+    resolve_debtor(order)
+    add_items(order)
+    save_order(order, order_number)
+    invoice_number = make_invoice(order, order_number)
+    verify(order, order_number, invoice_number)
+    ui.screenshot("done")
+    log(f"done: Order {order_number} and Invoice {invoice_number}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", nargs="?", help="the order image")
+    parser.add_argument("--from-json", metavar="FILE", help="use data corrected by hand")
+    parser.add_argument("--fresh", action="store_true", help="ignore the cached answer")
+    args = parser.parse_args()
+    if not args.image and not args.from_json:
+        parser.error("give an image or --from-json FILE")
+
+    try:
+        run(from_json(args.from_json) if args.from_json else extract(args.image, args.fresh))
+    except Stop as error:
+        log(f"STOPPED: {error}")
+    except Exception:
+        log(f"STOPPED by a bug: {traceback.format_exc()}")
+    else:
+        return 0
+    finally:
+        ui.disconnect()
+    # Nothing here may click or wait: the popup must stay open for the person to see.
+    if ui.guard:
+        ui.screenshot("stopped")
+    log(f"see {RUN}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
