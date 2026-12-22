@@ -93,7 +93,7 @@ keys.txt           Gemini API keys (not committed)
 
 - **Packages:** `uiautomation`, `google-genai` 3.12.0 (needs Python 3.11+), `pydantic`, `pillow`, and `pytest` for the tests. Installed with `uv sync`.
 - **Sample image:** take it from the PDF (1489x2048). The copy in the `.md` is too small to read.
-- **API keys:** from `keys.txt` or the `GEMINI_API_KEY` environment variable only. Never in code, logs, the README or the recording.
+- **API keys:** from `keys.txt` or the `GEMINI_API_KEY` environment variable only. Never in code, logs or the README.
 
 ```powershell
 uv run main.py samples/order.png                        # continue on the current database
@@ -447,9 +447,9 @@ def missing_parts(shown, parts):
 
 ## 8. Build order
 
-Each step ends in something that runs. If time runs out, stop at a finished step and say so in the README.
+Each step ends in something that runs.
 
-**Clean database:** `D:\Database.backup` holds a clean copy. To reset, close Fakturama and copy its three files over the ones in `D:\Database`. The next Order is then PO000001 again. If Fakturama asks to save open tabs while closing, untick them before clicking OK.
+**Clean database:** run with `--new-database`. It moves the current database aside, and Fakturama creates an empty one. The next Order is then PO000001 again.
 
 1. **Setup.** Git repo, with `keys.txt` and `runs/` in `.gitignore` before the first commit. Add the sample image. Commit Design.md before any code.
 2. **Extraction and offline tests**, then one real call on the sample, compared field by field. Test:
@@ -463,11 +463,7 @@ Each step ends in something that runs. If time runs out, stop at a finished step
 5. **Debtor with both addresses, and payment method.**
 6. **Save the Order, create the Invoice, verify.**
 7. **Full test on a clean database.** Then a second order for the same customer, a duplicate order, and a new order the prompt wasn't built on: at least 3 lines, with and without discounts, `{ }` and `( )` in a product name, and identical addresses.
-8. **README, screenshots or recording, and the written question.** Show `GEMINI_API_KEY` as the normal setup and `keys.txt` as an option. List what was skipped.
-
-**If time is short, cut in this order:** trying several keys (use one key with the SDK's own retries), creating the payment method (create it by hand and say so), returning to Fakturama after losing focus (just stop).
-
-**Never cut:** the read-back checks, the second address, VAT 19%.
+8. **README, screenshots and the written question.** Show `GEMINI_API_KEY` as the normal setup and `keys.txt` as an option. List what was skipped.
 
 ## 9. Open questions
 

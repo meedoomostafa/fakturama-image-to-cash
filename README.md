@@ -44,7 +44,7 @@ Each run writes its log and a screenshot to `runs/<time>/`.
 |---|---|
 | The image couldn't be read | Correct `runs/<time>/review.json` and run it with `--from-json` |
 | Close these tabs first | Close the unsaved tabs in Fakturama |
-| ... already exists as PO000001 | The Order was saved before. If only the Invoice is missing, create it by hand from that Order. For a demo, use `--new-database` |
+| ... already exists as PO000001 | The Order was saved before. If only the Invoice is missing, create it by hand from that Order. To start again on an empty database, use `--new-database` |
 | Unexpected popup | Read it in Fakturama, close it, then start again |
 
 Customers, products and VAT rates that were already saved are reused by the next run.
