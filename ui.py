@@ -97,7 +97,7 @@ def editor():
 
 
 def tab_title():
-    return editor().Name
+    return editor().Name.replace("&&", "&")  # a tab shows "&" as "&&"
 
 
 def beside(label, kind="Edit", index=0, root=None):
@@ -361,31 +361,38 @@ def open_row(grid, index, name):
     wait(lambda: tab_title() == name, f"the tab '{name}'")
 
 
-def enter_cell(number):
-    """Type into the open table cell."""
-    press("{Ctrl}a")
-    type_text(str(number))
-    press("{Enter}")
+def wait_for_cell_editor(grid):
+    """A click or a new line opens a cell editor, but only a moment later.
+
+    A new line that is out of view opens none, so waiting in vain is fine.
+    """
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline:
+        if focused_in(grid) and focused_window() != grid.NativeWindowHandle:
+            return
+        time.sleep(0.05)
 
 
 def leave_cell(grid):
     """Give the item table the keyboard, with no cell being edited."""
     if not focused_in(grid):
         click_first_row(grid)
-        time.sleep(0.7)  # the cell editor opens only after the double-click time has passed
+        wait_for_cell_editor(grid)
     press("{Esc}")
     wait(lambda: focused_window() == grid.NativeWindowHandle, "the item table", 3)
+    time.sleep(0.15)  # the closing editor would swallow the next key
 
 
 def set_cell(grid, line, column, number):
     """Go to a cell of the item table with the keyboard and type a number."""
     leave_cell(grid)
     press("{Ctrl}{Home}")
-    if line > 1:
-        press(f"{{Down {line - 1}}}")
-    press(f"{{Right {column}}}")
+    for key, times in (("Down", line - 1), ("Right", column)):
+        if times:
+            press(f"{{{key} {times}}}")
     type_text(str(number))
     press("{Enter}")
+    time.sleep(0.3)  # the row is calculated again
 
 
 # ---------- tabs, lists and popups ----------
@@ -409,7 +416,7 @@ def search(area, text):
 def go_to_tab(name):
     """Bring an open editor tab to the front and give it the keyboard."""
     tab = next((c for c in controls(editor()) if c.ControlTypeName == "TabItemControl"
-                and c.Name.lstrip("*") == name), None)
+                and c.Name.lstrip("*").replace("&&", "&") == name), None)
     click(tab or stop(f"the tab '{name}' is not open"))
     wait(lambda: tab_title().lstrip("*") == name, f"the tab '{name}'")
 

@@ -203,7 +203,7 @@ def fill_address(address, roles):
         for role in roles:
             ui.click(ui.need("CheckBox", role, popup))
         ui.click(ui.field("additional name"))  # clicking elsewhere closes it
-    ui.confirm("address type", ", ".join(roles))
+    ui.confirm("address type", ",".join(roles))
 
 
 def check_addresses(order):
@@ -331,22 +331,47 @@ def items_table():
     return ui.field("Items", "Pane", index=1)  # the first pane is only a frame
 
 
+def read_lines(count):
+    """Copy the item table. If Ctrl+A gets lost, only one cell is copied: try again."""
+    for _ in range(3):
+        rows = ui.read_rows(items_table(), item_table=True)
+        if len(rows) == count and all(len(row) > TOTAL for row in rows):
+            return rows
+    stop(f"the document shows {len(rows)} lines instead of {count}: {rows}")
+
+
 def fill_line(item, number):
-    """Fill the newest line. Fakturama has already opened its quantity cell."""
+    """Fill the newest line: type the cells that are wrong, then read the line again.
+
+    Fakturama can lose a value typed right after a product was added, so try 3 times.
+    """
     grid = items_table()
-    ui.wait(lambda: ui.focused_in(grid), "the quantity cell", 3)
-    ui.enter_cell(item.quantity)
+    ui.wait_for_cell_editor(grid)
+    # The price comes from the rounded gross price: it can show 19.99 and be 19.9916.
     ui.set_cell(grid, number, PRICE, item.unit_price)
-    ui.set_cell(grid, number, DISCOUNT, item.discount)
-    rows = ui.read_rows(grid, item_table=True)
-    if len(rows) != number:
-        stop(f"the Order has {len(rows)} lines instead of {number}")
-    check_line(rows[-1], item, number)
+    for _ in range(3):
+        row = read_lines(number)[-1]
+        wrong = {column: value for column, value, shown in (
+            (QUANTITY, item.quantity, ui.to_number(row[QUANTITY])),
+            (DISCOUNT, item.discount, discount_of(row)),
+        ) if shown != value}
+        if not wrong and cents(ui.to_number(row[TOTAL])) != item.line_total:
+            wrong = {PRICE: item.unit_price}
+        if not wrong:
+            break
+        for column, value in wrong.items():
+            ui.set_cell(grid, number, column, value)
+    check_line(row, item, number)
+
+
+def discount_of(row):
+    """10% is copied as -0.1."""
+    return abs(ui.to_number(row[DISCOUNT])) * 100
 
 
 def check_line(row, item, number):
     shown = (row[SKU], ui.to_number(row[QUANTITY]), ui.to_number(row[PRICE]), vat_of(row[VAT]),
-             abs(ui.to_number(row[DISCOUNT])) * 100, cents(ui.to_number(row[TOTAL])))
+             discount_of(row), cents(ui.to_number(row[TOTAL])))
     wanted = (item.sku, item.quantity, item.unit_price, item.vat, item.discount, item.line_total)
     if shown != wanted:
         stop(f"line {number} shows {[str(v) for v in shown]} instead of {[str(v) for v in wanted]}")
@@ -356,9 +381,7 @@ def check_document(order):
     """Everything that an Order and its Invoice have in common, read again before saving."""
     check_header(order)
     check_addresses(order)
-    rows = ui.read_rows(items_table(), item_table=True)
-    if len(rows) != len(order.items):
-        stop(f"the document has {len(rows)} lines instead of {len(order.items)}")
+    rows = read_lines(len(order.items))
     for number, (row, item) in enumerate(zip(rows, order.items), 1):
         check_line(row, item, number)
     ui.confirm("Discount", Decimal(0))
