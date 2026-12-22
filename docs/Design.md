@@ -26,13 +26,17 @@ I tried things on a running Fakturama 2.2.1 before choosing the design. These fi
 | The product selector picks a product by itself when a search leaves one result, even if the SKU is only similar. | Don't search there. Copy the full list and pick the exact SKU. |
 | Saving a new Order fails if the delivery address tab is in front. There is no popup. | Switch to the invoice address tab first. After saving, check that the `*` on the tab is gone. |
 | A new payment method doesn't show up in a customer tab that is already open. | Create the payment method first, then open the new customer. |
+| The "New product" link on the left fails after a customer was picked in an Order. | Use the green + of the list instead. |
+| A customer's e-mail with an unknown ending, like `.test`, is dropped on Save without a message. | Read it again after Save and log a warning. |
 
 ## Code layout
 
 - `extract`: reads the image, checks the data and caches the result.
-- `ui`: finds controls, types, reads tables and watches for popups.
+- `ui`: finds controls, types and reads tables.
+- `guard`: watches for popups.
+- `runlog`: the log file, and the error that stops a run.
 - `main`: runs the workflow from Order to Invoice.
-- `test_extract`: tests for the data checks. They don't need Fakturama.
+- `tests`: tests for the data checks, the popup guard and the comparisons. They don't need Fakturama.
 
 Logs, screenshots and review files go into `runs/`, which is not committed.
 
@@ -117,7 +121,9 @@ If Fakturama loses focus, the program tries once to get it back, then stops.
 
 ## Limits and next steps
 
-I went through the whole flow once by hand with the sample order, up to a paid Invoice, and then restored the database. The totals matched the image. What I haven't tested yet is a real Gemini call on the sample.
+The sample runs from the image to a paid Invoice on an empty database, in about 3 minutes. An image with another layout, 3 products and 2 VAT rates worked too. The README lists everything that was tested.
+
+`gemini-4-hydrogen` was busy every time I tried, so I couldn't measure how well it reads.
 
 This version doesn't support order-level shipping or discounts (it refuses those orders), dark theme, a non-English Fakturama, or continuing a stopped run from the middle. It also overwrites the clipboard.
 

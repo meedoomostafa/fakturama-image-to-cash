@@ -14,7 +14,7 @@ No LLM is used while driving the UI.
 
 ## 2. How Fakturama behaves
 
-Everything here was seen in the running app, including one full run with the sample order: Debtor, VAT, products, Order and paid Invoice were all saved.
+Everything here was seen in the running app.
 
 **Tables**
 
@@ -28,6 +28,8 @@ Everything here was seen in the running app, including one full run with the sam
 | The list updates 47-75 ms after typing | Never trust a read made right after typing |
 | Two quick clicks on a row open the record (500 ms limit) | Wait 0.6 s before clicking the same spot again |
 | In the item table, Tab through Description opens a popup | Move with the arrow keys |
+| A click or a new line opens a cell editor a moment later, and a key pressed too early gets lost | Wait for the editor, press Escape, then check that every cell and line was copied. Try up to 3 times |
+| A picked product's price comes from its rounded gross price: it can show `19.99` and be 19.9916 | Always type the unit price |
 | **The product selector closes by itself as soon as a search leaves one result.** Searching `MAT-DESK-0` added `MAT-DESK-02`, and keys typed after that go into the Quantity cell | Never type in its search box. Copy the full list and pick the row by position. The address selector doesn't do this |
 | Copied cells differ from the screen: empty is `null`, price is `USD 250` or `47.599999999999994`, date is `Tue Jul 14 00:00:00 GMT+02:00 2026`, VAT is a long text with `code: [S]` and `name: [VAT 19%]` | Parse them; round prices to 2 places |
 | State copies as a code: `COMMAND_ORDER_PENDING` is open, `COMMAND_CHECKED` is paid | Compare the codes |
@@ -50,7 +52,8 @@ Everything here was seen in the running app, including one full run with the sam
 | Ticking **paid** creates two fields: date (today) and Value (full total) | Tick first, then set the date and check Value |
 | A new Debtor's country is United States | Always set Country |
 | Payment is a dropdown inside **Miscellaneous**, not its own tab | Look for it there |
-| A `.test` email is marked invalid, but Save stays enabled | Enter it as given; rely on `*` to know if Save worked |
+| An e-mail with an unknown ending, such as `.test`, is dropped on Save without a message | Enter it as given, read it again after Save, log a warning |
+| Some dropdown texts end with a space (`Credit transfer `) | Ignore spaces at the ends |
 
 **Windows and navigation**
 
@@ -61,9 +64,11 @@ Everything here was seen in the running app, including one full run with the sam
 | The small "address type" popup has the same window class as an error (`#32770`) and an empty title | Open it inside `expect("")`; close it by clicking another field |
 | The icons beside **Addresses** and **Items** have no name, only a tooltip: "Pick an address from the list of all contacts", "Pick an item from the list of all products" | Choose icons by tooltip. This also avoids the green `+` |
 | Two buttons create invoices: "Create: New Invoice" in the toolbar, and "Invoice" in the Order's "Create a follow-up document" group | Search only inside that group. The button is greyed out until the Order is saved |
-| Documents opens filtered to "Invoices/unpaid" as soon as any invoice exists, so Orders are hidden and the list can look empty | Always open it through `open_documents()` |
-| The first entry of its tree shows everything only while it reads `---`. With a row selected it reads "This transaction" and shows only that one | Close and reopen the list before clicking it |
-| The Order's address box uses a fixed format, never shows the additional name, and hides the country for US addresses | Compare single parts (`address_matches`) |
+| Documents opens filtered to "Invoices/unpaid" as soon as any invoice exists, so Orders are hidden and the list can look empty | Always read it through `documents()` |
+| The first entry of its tree shows everything only while it reads `---`. With a row selected it reads "This transaction" and shows only that one | Click "Orders" or "Invoices" instead |
+| The Order's address box uses a fixed format, never shows the additional name, and hides the country for US addresses | Compare single parts (`missing_parts`) |
+| The links "New product" and "New Contact" fail with an error after a customer was picked in an Order | Use the green `+` of the list |
+| A tab shows `&` as `&&` | Replace it before comparing |
 | A second Fakturama hangs on "No connection to the database" | Attach to the running one |
 | A small window hides part of the item table | Maximise at the start |
 
@@ -72,25 +77,27 @@ A fresh database has only the payment method "Cash" and a 0% VAT, so the sample 
 ## 3. Files and setup
 
 ```
-main.py            the workflow, one function per section of the brief
+main.py            the workflow
 extract.py         data model, LLM calls, cache, checks, review file
-ui.py              find, click, type, read tables, popup guard
-test_extract.py    offline tests
-samples/           order.png and its cached order.json
-docs/              Design.md, PLAN.md, screenshots or recording
-README.md  requirements.txt  .gitignore
+ui.py              find, click, type, read tables
+guard.py           popup guard
+runlog.py          log file, run folder, the Stop error
+tests/             offline tests
+samples/           order.png, its cached answer, and order.json checked by hand
+docs/              Design.md, PLAN.md, screenshots
+README.md  pyproject.toml  uv.lock  .gitignore
 runs/              logs, screenshots, review files (not committed)
 keys.txt           Gemini API keys (not committed)
 ```
 
-- **Packages:** `uiautomation`, `google-genai` 3.12.0 (needs Python 3.11+), `pydantic`, `pillow`.
+- **Packages:** `uiautomation`, `google-genai` 3.12.0 (needs Python 3.11+), `pydantic`, `pillow`, and `pytest` for the tests. Installed with `uv sync`.
 - **Sample image:** take it from the PDF (1489x2048). The copy in the `.md` is too small to read.
 - **API keys:** from `keys.txt` or the `GEMINI_API_KEY` environment variable only. Never in code, logs, the README or the recording.
 
 ```powershell
-python main.py samples/order.png                        # normal run
-python main.py samples/order.png --fresh                # ignore the cached answer
-python main.py --from-json runs/<time>/review.json      # continue from a corrected file
+uv run main.py samples/order.png                        # normal run
+uv run main.py samples/order.png --fresh                # ignore the cached answer
+uv run main.py --from-json runs/<time>/review.json      # continue from a corrected file
 ```
 
 ## 4. extract.py
@@ -251,7 +258,7 @@ def ask(keys, models, problem, end):                # returns (model, answer)
 - **Only 3 keys per model:** when Google is busy, other keys rarely help.
 - **A limit error never moves to another key.** Each model has its own limit, so changing the model helps. Changing keys to get past a limit breaks Google's terms.
 - **The SDK's own retries are off,** because they would repeat the same key.
-- **The time limits are estimates.** Adjust them after timing the first real call.
+- **Time limits:** a real call took 21 to 32 seconds, so 90 is enough.
 - `main.py` catches any crash and sends it through `log()`, so a key can't leak in an error message.
 
 ### Checks
@@ -265,7 +272,6 @@ def ask(keys, models, problem, end):                # returns (model, answer)
 - lines add up to the net total, and net + VAT = gross
 - the VAT total matches when rounded per rate **or** per line
 - dates are valid, and PAID has a payment date
-- a payment method that must be created is in the mapping in section 6
 - no shipping or order-level discount: stop with "shipping or order discount is not supported"
 
 Arithmetic proves numbers, not text. A misread name or SKU would pass, so the run prints the extracted data first.
@@ -285,6 +291,7 @@ Arithmetic proves numbers, not text. A misread name or SKU would pass, so the ru
 | `click(control)` | Real click in the middle of the control. Waits 0.6 s before clicking the same spot again |
 | `set_date(label, date)` | Clicks the left end of the field, types the digits, leaves it, reads back |
 | `save()` | Brings "Invoice addr." to the front on an Order or Invoice, clicks Save once and waits for `*` to clear. If it stays, reads the Error panel and stops |
+| `new_record(list, tab)` | Clicks the green `+` of a list and waits for the new tab |
 | `icon(label, tooltip)` | Hovers each unnamed picture under the label and returns the one with this tooltip. Fakturama must be in front |
 | `focused_in(control)` | True if the focused window handle is the control or a child of it |
 | `type_text(text)` | Sends characters one by one with `SendUnicodeChar`. `SendKeys` would treat `{` and `}` as commands |
@@ -367,10 +374,10 @@ The Order opens first and stays open while missing records are created (step 1.8
 |---|---|---|
 | `preflight()` | - | One Fakturama, maximised, no popup, no `*` tabs, Cust.Ref. not in the full Documents list |
 | `open_order()` | 1.3-1.8 | Date, Cust.Ref., `With VAT` and `Total Net` read back |
-| `resolve_debtor()` | 2.1-2.13 | Company, first name, name, ZIP and city are equal. The Order's address boxes contain the right billing and delivery parts. A new Debtor's additional name is read back before Save |
-| `ensure_payment()` | 2.10 | One exact row with the right payment code. Runs **before New Contact opens**, not during it as the brief says, because an open Debtor tab never shows the new method |
+| `resolve_debtor()`, `select_debtor()`, `create_debtor()` | 2.1-2.13 | Company, first name, name, ZIP and city are equal. The Order's address boxes contain the right billing and delivery parts. A new Debtor's additional name is read back before Save |
+| `find_payment()`, `create_payment()` | 2.10 | One exact row with the right payment code. Runs **before the New Debtor tab opens**, not during it as the brief says, because an open Debtor tab never shows the new method |
 | `ensure_vat()` | 3.4-3.6 | Name, value and code `S` match. Runs only when a product must be created, before New product opens |
-| `resolve_product()` | 3.2-3.12 | Reads the full product list without searching. One row whose Item No. equals the SKU, picked by position. The new Order line then has that SKU. A different master price or name is logged and the product is reused |
+| `add_items()`, `select_product()` | 3.2-3.12 | Reads the full product list without searching. One row whose Item No. equals the SKU, picked by position. The new Order line then has that SKU. A different master price or name is logged and the product is reused |
 | `fill_line()` | 3.13-3.16 | The copied row matches quantity, price, VAT, discount and line total |
 | `save_order()` | 4.1-4.5 | Just before Save, header, addresses, lines, discount 0%, shipping 0.00 and totals are read again. After Save, `*` is gone and Documents has one row with this number, date, Cust.Ref., open state and total |
 | `make_invoice()` | 4.6-5.4 | Cust.Ref., addresses, Order Date, `With VAT`, lines, totals and payment method match. If PAID, the date is right and Value equals the total. Everything is read again just before Save |
@@ -380,10 +387,10 @@ The Order opens first and stays open while missing records are created (step 1.8
 
 - **Searching:** count only rows whose key cells are exactly equal. 0 = create, 1 = use it, more than 1 or a conflict = stop.
 - **Saving:** always through `save()`. If the result is unclear, look the record up. Never click Save again blindly.
-- **`open_documents()`** is the only way to open that list. It closes the list if it is open, opens Data > Documents, clicks the first entry of the tree (a fresh database has no tree), clears the search box and checks that the filter label is blank.
+- **`documents(kind)`** is the only way to read that list. It opens Data > Documents, clears the search box, clicks "Orders" or "Invoices" in the tree (missing while no such document exists) and checks the filter label.
 - **`verify()`** finds the Order and the Invoice by document number, because they share a Cust.Ref.
 
-**Filling line k:** check that the table has k rows and row k has the right SKU. After a product is picked, the new line's Quantity cell is already open. Check the focus, type the quantity and read it back before typing the rest. If the VAT needs changing, enter U.Price again afterwards.
+**Filling line k:** wait for the Quantity cell that Fakturama opens, then type the unit price. Read the line, type quantity and discount only where they are wrong, and read again, up to 3 times. The table must have k rows and row k must match the image. A VAT rate that differs from the product's stops the run.
 
 ### Values for new records
 
@@ -402,13 +409,14 @@ Build the VAT name with `f"VAT {rate.normalize():f}%"`. Without `:f`, 20% become
 ### Comparing addresses
 
 ```python
-def address_matches(box, parts):
-    box = " ".join(box.split())
-    return all(re.search(rf"(?<!\w){re.escape(part)}(?!\w)", box) for part in parts if part)
+def missing_parts(shown, parts):
+    shown = " ".join(shown.split())
+    return [part for part in parts
+            if part and not re.search(rf"(?<!\w){re.escape(part)}(?!\w)", shown)]
 ```
 
 - **Billing:** company (or last name), street, ZIP, city, country.
-- **Delivery:** street, ZIP, city, country. The delivery name goes into *additional name*, which this box never shows. For an existing customer, log that it couldn't be checked.
+- **Delivery:** street, ZIP, city, country. The delivery name goes into *additional name*, which this box never shows. It is checked only when the customer is created.
 - **United States:** leave the country out, because Fakturama hides it.
 
 ## 7. Edge cases
@@ -462,10 +470,8 @@ Each step ends in something that runs. If time runs out, stop at a finished step
 
 | Not confirmed yet | If it fails |
 |---|---|
-| `gemini-helium` reads the sample correctly | The second model, then the review file |
-| The product selector stays open when the database has only one product | Check the new line's SKU; if it is wrong, stop |
-| Whether Fakturama rounds VAT per line or per rate | The checks accept both; totals are compared before Save |
-| The Python `uiautomation` library behaves like the native API used for these findings | Step 3 tests it first |
+| How well `gemini-4-hydrogen` reads. It was busy at every try | The review file |
+| Screen scaling other than 125% | A check fails and the run stops |
 
 ## 10. Not in this version
 
@@ -483,17 +489,16 @@ Each step ends in something that runs. If time runs out, stop at a finished step
 
 | Brief | Where | Status |
 |---|---|---|
-| Part 1, design doc | Design.md | Written |
-| 1.1-1.2 extract | `extract.py` | Planned |
-| 1.3-1.8 open the Order | `open_order()` | Tried by hand, works |
-| 2.1-2.4 find the Debtor | `resolve_debtor()` | Tried by hand, works |
-| 2.5-2.13 create and select the Debtor | `resolve_debtor()`, `ensure_payment()` | Works, but the payment method must be created before New Contact opens (2.10.6 differs) |
-| 2.8 different delivery address | Second address | Works. The brief gives no steps, but the sample needs it |
-| 3.1-3.12 products and VAT | `resolve_product()`, `ensure_vat()` | Works, but without searching for the SKU (3.3 differs) |
-| 3.13-3.17 item lines | `fill_line()` | Tried by hand, works |
-| 4.1, 4.3-4.5 save the Order | `save_order()` | Works with "Invoice addr." in front |
+| Part 1, design doc | Design.md | Done |
+| 1.1-1.2 extract | `extract.py` | Done |
+| 1.3-1.8 open the Order | `open_order()` | Done |
+| 2.1-2.13 find or create the Debtor | `resolve_debtor()` | Done. The payment method is created before the Debtor (2.10.6 differs) |
+| 2.8 different delivery address | `create_debtor()` | Done, as a second address |
+| 3.1-3.12 products and VAT | `add_items()`, `ensure_vat()` | Done, without searching for the SKU (3.3 differs) |
+| 3.13-3.17 item lines | `fill_line()` | Done |
+| 4.1, 4.3-4.5 save the Order | `save_order()` | Done |
 | 4.2 order-level discount and shipping | Refused | Skipped, see section 10 |
-| 4.6-5.4 Invoice | `make_invoice()` | Tried by hand, works, no popup |
-| 5.5-5.7 verify | `verify()` | Tried by hand: Invoice paid, Order open, both 678.30 |
-| No hardcoded coordinates | Names, tooltips, live positions | One assumption: the first row sits just under the table header |
-| README, screenshots, written question | Step 8 | Planned |
+| 4.6-5.4 Invoice | `make_invoice()` | Done |
+| 5.5-5.7 verify | `verify()` | Done |
+| No hardcoded coordinates | Names, tooltips, live positions | One assumption: row height and header height in lists |
+| README, screenshots, written question | README.md | Done |
