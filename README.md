@@ -28,7 +28,7 @@ uv run main.py --from-json samples/order.json        # skip Gemini, use checked 
 uv run pytest                                        # offline tests
 ```
 
-Don't touch the mouse or keyboard during a run. It takes about 3 minutes when the customer and products are new, and a little over 1 minute when they exist. The clipboard is overwritten.
+The run minimizes the other windows and brings Fakturama to the front by itself. Don't touch the mouse or keyboard during a run. It takes about 3 minutes when the customer and products are new, and a little over 1 minute when they exist. The clipboard is overwritten.
 
 The sample's answer is cached in `samples/order.cache.json`, so the first command works without a key.
 
@@ -83,7 +83,7 @@ In the real Fakturama, each finished with a saved Order and Invoice:
 - a US customer without a company, one address, SEPA Direct Debit
 - Cash and unpaid orders
 
-These stopped safely, as they should: the same order twice, a known customer with another delivery address, an unknown payment method, unsaved tabs, an unexpected popup, and another window taking the focus.
+These stopped safely, as they should: the same order twice, a known customer with another delivery address, an unknown payment method, unsaved tabs, and an unexpected popup. When another window takes the front, the run minimizes it and continues.
 
 Not tested: the accuracy of the second model (`gemini-4-hydrogen` was busy every time), screen scaling other than 125%, and photographed or skewed images.
 

@@ -364,7 +364,7 @@ def expect(name):                              # wraps a popup we open on purpos
 | Duplicate contact or product, different address, document number exists | Screenshot, stop |
 | "Save Parts" | Screenshot, stop. Its default button is OK, which would save unwanted data |
 | "Internal Error" or anything unknown | Screenshot, log its text, stop |
-| Another app in front | Check again after 0.2 s, try once to return to Fakturama, else stop |
+| Another app in front | If it is still there after 0.4 s, minimize the other windows, press an unused key (Windows refuses the switch without input), bring Fakturama back, else stop |
 
 ## 6. main.py
 

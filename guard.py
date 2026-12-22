@@ -17,7 +17,9 @@ user32.SendMessageTimeoutW.argtypes = [
 user32.EnumChildWindows.argtypes = [wintypes.HWND, WindowCallback, wintypes.LPARAM]
 
 WM_GETTEXT, BM_CLICK, SMTO_ABORTIFHUNG = 0x000D, 0x00F5, 0x0002
-GWL_STYLE, TITLE_BAR = -16, 0x00C00000
+GWL_STYLE, TITLE_BAR, MINIMIZE_BOX = -16, 0x00C00000, 0x00020000
+SW_MAXIMIZE, SW_MINIMIZE_QUIETLY = 3, 7
+UNUSED_KEY, KEY_UP = 0xFF, 0x0002
 NET_NOTICE = "Net values are used!"
 
 
@@ -75,6 +77,23 @@ def dialogs_of(pid, main):
             yield hwnd
 
 
+def minimize_others(pid):
+    """Minimize every window that isn't Fakturama's. Nothing is closed."""
+    for hwnd in children():
+        if (process_of(hwnd) != pid and is_open(hwnd) and not user32.IsIconic(hwnd)
+                and user32.GetWindowLongW(hwnd, GWL_STYLE) & MINIMIZE_BOX):
+            user32.ShowWindowAsync(hwnd, SW_MINIMIZE_QUIETLY)
+    time.sleep(0.3)
+
+
+def bring_to_front(hwnd):
+    """Windows only lets a program change the front window after it sent some input,
+    so press a key that does nothing first."""
+    user32.keybd_event(UNUSED_KEY, 0, 0, 0)
+    user32.keybd_event(UNUSED_KEY, 0, KEY_UP, 0)
+    user32.SetForegroundWindow(hwnd)
+
+
 # ---------- guard ----------
 
 class Guard(threading.Thread):
@@ -119,16 +138,25 @@ class Guard(threading.Thread):
         self.seen.discard(hwnd)
 
     def keep_in_front(self):
-        for attempt in range(3):
-            if process_of(user32.GetForegroundWindow()) == self.pid:
-                return
-            # Windows can report another window for a moment while switching.
-            time.sleep(0.2)
-            if attempt == 1:
-                log("another window is in front, going back to Fakturama")
-                popups = list(dialogs_of(self.pid, self.main))
-                user32.SetForegroundWindow(popups[0] if popups else self.main)
-        stop("Fakturama is not in front")
+        # Windows can report another window for a moment while switching.
+        if self.in_front(0.4):
+            return
+        log("another window is in front, minimizing it and going back to Fakturama")
+        minimize_others(self.pid)
+        if user32.IsIconic(self.main):
+            user32.ShowWindow(self.main, SW_MAXIMIZE)
+        popups = list(dialogs_of(self.pid, self.main))
+        bring_to_front(popups[0] if popups else self.main)
+        if not self.in_front(2):
+            stop(f"Fakturama is not in front, '{title(user32.GetForegroundWindow())}' is")
+
+    def in_front(self, timeout):
+        deadline = time.monotonic() + timeout
+        while process_of(user32.GetForegroundWindow()) != self.pid:
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.05)
+        return True
 
     @contextmanager
     def expect(self, name):

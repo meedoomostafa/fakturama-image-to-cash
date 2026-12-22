@@ -10,11 +10,12 @@ from decimal import Decimal, InvalidOperation
 import uiautomation as uia  # must stay first: it turns on DPI awareness
 from PIL import ImageGrab
 
-from guard import Guard, children, class_of, process_of, title, user32
+from guard import (SW_MAXIMIZE, Guard, bring_to_front, children, class_of, minimize_others,
+                   process_of, title, user32)
 from runlog import RUN, log, stop
 
 uia.SetGlobalSearchTimeout(1)
-SW_MAXIMIZE, ES_MULTILINE = 3, 0x0004
+ES_MULTILINE = 0x0004
 DARK = 128  # table text is darker than this in the light theme
 
 guard = None
@@ -25,15 +26,16 @@ last_click = (None, 0)
 # ---------- start and stop ----------
 
 def connect():
-    """Attach to the running Fakturama and start the popup guard."""
+    """Bring the running Fakturama to the front and start the popup guard."""
     global guard, main_window
     windows = [hwnd for hwnd in children()
                if class_of(hwnd) == "SWT_Window0" and title(hwnd).startswith("Fakturama")]
     if len({process_of(hwnd) for hwnd in windows}) != 1:
         stop("start Fakturama once and wait until its main window is open")
     main_window = windows[0]
+    minimize_others(process_of(main_window))
     user32.ShowWindow(main_window, SW_MAXIMIZE)
-    uia.SetForegroundWindow(main_window)
+    bring_to_front(main_window)
     guard = Guard(main_window)
     guard.start()
     time.sleep(0.5)

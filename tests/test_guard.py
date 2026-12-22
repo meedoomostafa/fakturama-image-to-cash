@@ -100,8 +100,37 @@ def test_dead_guard_stops_the_run(guard, monkeypatch):
         guard.check()
 
 
-def test_other_window_in_front_stops(guard, monkeypatch):
-    monkeypatch.setattr(g, "process_of", lambda hwnd: 2)
-    monkeypatch.setattr(g.user32, "SetForegroundWindow", lambda hwnd: 0)
+@pytest.fixture
+def covered(monkeypatch):
+    """Another program (window 7, process 2) is in front of Fakturama (window 99)."""
+    state = {"front": 7, "minimized": []}
+    monkeypatch.setattr(g, "process_of", lambda hwnd: 1 if hwnd == 99 else 2)
+    monkeypatch.setattr(g, "minimize_others", state["minimized"].append)
+    monkeypatch.setattr(g.user32, "GetForegroundWindow", lambda: state["front"])
+    monkeypatch.setattr(g, "bring_to_front", lambda hwnd: state.update(front=hwnd))
+    return state
+
+
+def test_covered_fakturama_comes_back(guard, covered):
+    guard.check()
+    assert covered == {"front": 99, "minimized": [1]}
+
+
+def test_stops_if_fakturama_cannot_come_back(guard, covered, monkeypatch):
+    monkeypatch.setattr(g, "bring_to_front", lambda hwnd: None)
     with pytest.raises(Stop, match="not in front"):
         guard.check()
+
+
+def test_only_open_windows_of_others_are_minimized(monkeypatch):
+    # Window 1 is Fakturama, 2 is a normal one, 3 is minimized, 4 (the taskbar) can't be.
+    done = []
+    monkeypatch.setattr(g, "children", lambda: [1, 2, 3, 4])
+    monkeypatch.setattr(g, "process_of", lambda hwnd: hwnd)
+    monkeypatch.setattr(g, "is_open", lambda hwnd: True)
+    monkeypatch.setattr(g.user32, "IsIconic", lambda hwnd: hwnd == 3)
+    monkeypatch.setattr(g.user32, "GetWindowLongW",
+                        lambda hwnd, _: 0 if hwnd == 4 else g.MINIMIZE_BOX)
+    monkeypatch.setattr(g.user32, "ShowWindowAsync", lambda hwnd, _: done.append(hwnd))
+    g.minimize_others(pid=1)
+    assert done == [2]
