@@ -6,6 +6,7 @@ import sys
 import traceback
 from decimal import Decimal
 
+import runlog
 import ui
 from extract import cents, extract, from_json
 from runlog import RUN, Stop, log, stop
@@ -346,6 +347,7 @@ def read_lines(count):
         rows = ui.read_rows(items_table(), item_table=True)
         if len(rows) == count and all(len(row) > TOTAL for row in rows):
             return rows
+        log(f"RETRY: copied {len(rows)} lines instead of {count}, or not whole lines")
     stop(f"the document shows {len(rows)} lines instead of {count}: {rows}")
 
 
@@ -358,7 +360,7 @@ def fill_line(item, number):
     ui.wait_for_cell_editor(grid)
     # The price comes from the rounded gross price: it can show 19.99 and be 19.9916.
     ui.set_cell(grid, number, PRICE, item.unit_price)
-    for _ in range(3):
+    for attempt in range(3):
         row = read_lines(number)[-1]
         wrong = {column: value for column, value, shown in (
             (QUANTITY, item.quantity, ui.to_number(row[QUANTITY])),
@@ -368,6 +370,8 @@ def fill_line(item, number):
             wrong = {PRICE: item.unit_price}
         if not wrong:
             break
+        if attempt:
+            log(f"RETRY: line {number} lost a typed value, typing it again")
         for column, value in wrong.items():
             ui.set_cell(grid, number, column, value)
     check_line(row, item, number)
@@ -476,7 +480,10 @@ def main():
     parser.add_argument("image", nargs="?", help="the order image")
     parser.add_argument("--from-json", metavar="FILE", help="use data corrected by hand")
     parser.add_argument("--fresh", action="store_true", help="ignore the cached answer")
+    parser.add_argument("--debug", action="store_true", help="log every click, key and table read")
     args = parser.parse_args()
+    runlog.DEBUG = args.debug
+    sys.stdout.reconfigure(errors="replace")  # a console may not know every character
     if not args.image and not args.from_json:
         parser.error("give an image or --from-json FILE")
 

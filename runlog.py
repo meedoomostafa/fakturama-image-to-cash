@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).parent
+DEBUG = False  # main.py sets it for --debug
 RUN = ROOT / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S")
 
 
@@ -14,6 +15,12 @@ class Stop(Exception):
 
 def stop(message):
     raise Stop(message)
+
+
+def debug(message):
+    """A small step, logged only with --debug."""
+    if DEBUG:
+        log(f"    {message}")
 
 
 def log(message):

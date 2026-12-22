@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 import main
+import runlog
 from extract import Address
 from runlog import Stop
 
@@ -51,3 +52,21 @@ def test_line_is_compared_with_the_image():
 def test_unknown_payment_method_is_not_created():
     with pytest.raises(Stop, match="Cheque"):
         main.create_payment("Cheque")
+
+
+def test_debug_steps_are_logged_only_with_debug(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(runlog, "RUN", tmp_path)
+    runlog.debug("hidden")
+    monkeypatch.setattr(runlog, "DEBUG", True)
+    runlog.debug("shown")
+    assert "hidden" not in (output := capsys.readouterr().out) and "shown" in output
+
+
+def test_a_half_copied_item_table_is_read_again(monkeypatch, tmp_path, capsys):
+    whole = ["x"] * (main.TOTAL + 1)
+    copies = [[["x"]], [whole]]
+    monkeypatch.setattr(runlog, "RUN", tmp_path)
+    monkeypatch.setattr(main, "items_table", lambda: None)
+    monkeypatch.setattr(main.ui, "read_rows", lambda grid, item_table: copies.pop(0))
+    assert main.read_lines(1) == [whole]
+    assert "RETRY" in capsys.readouterr().out

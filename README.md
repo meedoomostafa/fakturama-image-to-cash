@@ -24,6 +24,7 @@ Open Fakturama, close any unsaved tabs, then:
 ```powershell
 uv run main.py samples/order.png                     # normal run
 uv run main.py samples/order.png --fresh             # ask Gemini again, ignore the cached answer
+uv run main.py samples/order.png --debug             # also log every click, key and table read
 uv run main.py --from-json samples/order.json        # skip Gemini, use checked data
 uv run pytest                                        # offline tests
 ```
@@ -83,7 +84,7 @@ In the real Fakturama, each finished with a saved Order and Invoice:
 - a US customer without a company, one address, SEPA Direct Debit
 - Cash and unpaid orders
 
-These stopped safely, as they should: the same order twice, a known customer with another delivery address, an unknown payment method, unsaved tabs, and an unexpected popup. When another window takes the front, the run minimizes it and continues.
+These stopped safely, as they should: the same order twice, a known customer with another delivery address, an unknown payment method, unsaved tabs, and an unexpected popup. When another window takes the front, the run minimizes it and continues, but the fourth time it stops, because someone is probably using the computer.
 
 Not tested: the accuracy of the second model (`gemini-4-hydrogen` was busy every time), screen scaling other than 125%, and photographed or skewed images.
 

@@ -97,6 +97,7 @@ keys.txt           Gemini API keys (not committed)
 ```powershell
 uv run main.py samples/order.png                        # normal run
 uv run main.py samples/order.png --fresh                # ignore the cached answer
+uv run main.py samples/order.png --debug                # also log every click, key and table read
 uv run main.py --from-json runs/<time>/review.json      # continue from a corrected file
 ```
 
@@ -364,7 +365,7 @@ def expect(name):                              # wraps a popup we open on purpos
 | Duplicate contact or product, different address, document number exists | Screenshot, stop |
 | "Save Parts" | Screenshot, stop. Its default button is OK, which would save unwanted data |
 | "Internal Error" or anything unknown | Screenshot, log its text, stop |
-| Another app in front | If it is still there after 0.4 s, minimize the other windows, press an unused key (Windows refuses the switch without input), bring Fakturama back, else stop |
+| Another app in front | If it is still there after 0.4 s, minimize the other windows, press an unused key (Windows refuses the switch without input), bring Fakturama back, else stop. Stop the fourth time: someone is using the computer |
 
 ## 6. main.py
 

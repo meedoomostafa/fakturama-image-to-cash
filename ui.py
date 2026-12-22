@@ -12,7 +12,7 @@ from PIL import ImageGrab
 
 from guard import (SW_MAXIMIZE, Guard, bring_to_front, children, class_of, minimize_others,
                    process_of, title, user32)
-from runlog import RUN, log, stop
+from runlog import RUN, debug, log, stop
 
 uia.SetGlobalSearchTimeout(1)
 ES_MULTILINE = 0x0004
@@ -138,6 +138,7 @@ def scale():
 
 def click(control, from_left=None):
     """Click the middle of a control, or a point counted from its left edge."""
+    debug(f"click {control.ControlTypeName.removesuffix('Control')} '{control.Name}'")
     box = control.BoundingRectangle
     x = box.xcenter() if from_left is None else box.left + int(from_left * scale())
     click_at(x, box.ycenter())
@@ -156,11 +157,13 @@ def click_at(x, y):
 
 
 def press(keys):
+    debug(f"press {keys}")
     guard.check()
     uia.SendKeys(keys, waitTime=0.1)
 
 
 def type_text(text):
+    debug(f"type '{text}'")
     # SendKeys would read { and } as commands, so send plain characters.
     guard.check()
     for char in text:
@@ -207,6 +210,7 @@ def same(shown, wanted):
 
 def set_text(label, wanted, index=0):
     """Type into a field, leave it, then read it back. Decimals are compared as numbers."""
+    debug(f"fill '{label}'")
     control = field(label, index=index)
     click(control)
     wait(lambda: focused_in(control), f"the focus in '{label}'", 3)
@@ -228,6 +232,7 @@ def confirm(label, wanted, kind="Edit", index=0):
 
 
 def set_date(label, wanted):
+    debug(f"fill the date '{label}'")
     control = field(label)
     click(control, from_left=8)  # start at the month; the middle is the day
     wait(lambda: focused_in(control), f"the focus in '{label}'", 3)
@@ -243,6 +248,7 @@ def confirm_date(label, wanted):
 
 def pick(label, option, index=0):
     """Choose from a dropdown by clicking the option. Typing can choose a wrong one."""
+    debug(f"choose '{option}' in '{label}'")
     combo = field(label, "ComboBox", index)
     if value(combo) != option:
         click(combo)
@@ -271,6 +277,7 @@ def icon(label, tooltip):
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
             if any(tooltip in window.Name for window in windows("tooltips_class32")):
+                debug(f"found the icon '{tooltip}'")
                 return picture
             time.sleep(0.05)
     stop(f"no icon '{tooltip}' beside '{label}'")
@@ -316,6 +323,9 @@ def copy_rows(grid):
     rows = [line.split("\t") for line in text.splitlines()]
     if len({len(row) for row in rows}) != 1:
         stop(f"the copied table has uneven rows: {rows}")
+    debug(f"copied {len(rows)} row(s)")
+    for row in rows:
+        debug("  " + " | ".join(row)[:150])
     return rows
 
 
@@ -323,7 +333,9 @@ def read_rows(grid, item_table=False):
     """Every row of a table, also those scrolled out of view."""
     guard.check()
     if not has_rows(grid):
+        debug("the table is empty")
         return []
+    debug("read the table: select all, then copy")
     if item_table:
         leave_cell(grid)  # not for other tables: Esc would close a popup
     else:
@@ -339,13 +351,16 @@ def read_stable(grid):
         time.sleep(1)
         again = read_rows(grid)
         if again == rows:
+            debug("two reads agree")
             return rows
+        debug("the list changed, read it again")
         rows = again
     stop("the list keeps changing")
 
 
 def select_row(grid, index, row):
     """Select one row by position and prove that it is the right one."""
+    debug(f"select only row {index + 1}, then copy it to check it")
     click_first_row(grid)
     if index:
         press(f"{{Down {index}}}")
@@ -355,6 +370,7 @@ def select_row(grid, index, row):
 
 def open_row(grid, index, name):
     """Open a record from a list with a double-click and wait for its tab."""
+    debug(f"double-click row {index + 1} to open '{name}'")
     box, zoom = grid.BoundingRectangle, scale()
     x, y = box.left + int(190 * zoom), box.top + int((30 + 20 * index) * zoom)  # rows are 20 px high
     guard.check()
@@ -406,6 +422,7 @@ def open_list(name):
 
 
 def search(area, text):
+    debug(f"search for '{text}'")
     box = field("Search:", root=area)
     click(box)
     wait(lambda: focused_in(box), "the focus in the search box", 3)
