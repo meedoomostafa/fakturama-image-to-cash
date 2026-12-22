@@ -1,0 +1,158 @@
+"""Watch Fakturama for popups. The thread only detects them; the main thread decides."""
+
+import ctypes
+import threading
+import time
+from collections import deque
+from contextlib import contextmanager
+from ctypes import wintypes
+
+from runlog import log, stop
+
+user32 = ctypes.WinDLL("user32")
+WindowCallback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.SendMessageTimeoutW.argtypes = [
+    wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPVOID,
+    wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
+user32.EnumChildWindows.argtypes = [wintypes.HWND, WindowCallback, wintypes.LPARAM]
+
+WM_GETTEXT, BM_CLICK, SMTO_ABORTIFHUNG = 0x000D, 0x00F5, 0x0002
+GWL_STYLE, TITLE_BAR = -16, 0x00C00000
+NET_NOTICE = "Net values are used!"
+
+
+# ---------- windows ----------
+
+def process_of(hwnd):
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def class_of(hwnd):
+    buffer = ctypes.create_unicode_buffer(100)
+    user32.GetClassNameW(hwnd, buffer, 100)
+    return buffer.value
+
+
+def title(hwnd):
+    buffer = ctypes.create_unicode_buffer(300)
+    user32.GetWindowTextW(hwnd, buffer, 300)
+    return buffer.value
+
+
+def is_open(hwnd):
+    return bool(user32.IsWindow(hwnd) and user32.IsWindowVisible(hwnd))
+
+
+def children(parent=None):
+    """Child windows of a window, or every top window when no parent is given."""
+    found = []
+    collect = WindowCallback(lambda hwnd, _: found.append(hwnd) or True)
+    user32.EnumChildWindows(parent, collect, 0) if parent else user32.EnumWindows(collect, 0)
+    return found
+
+
+def texts(hwnd):
+    """All text inside a popup. WM_GETTEXT also reads text boxes; GetWindowText returns ''."""
+    lines = []
+    for child in children(hwnd):
+        buffer, done = ctypes.create_unicode_buffer(2000), ctypes.c_size_t()
+        user32.SendMessageTimeoutW(child, WM_GETTEXT, 2000, buffer, SMTO_ABORTIFHUNG, 200, done)
+        if buffer.value.strip():
+            lines.append(buffer.value.strip())
+    return " | ".join(lines)
+
+
+def dialogs_of(pid, main):
+    """Visible popups: standard dialogs, and any other window with a title bar."""
+    for hwnd in children():
+        if hwnd == main or process_of(hwnd) != pid or not is_open(hwnd):
+            continue
+        # An open dropdown has one of the two title bar bits, so both must be set.
+        has_title_bar = user32.GetWindowLongW(hwnd, GWL_STYLE) & TITLE_BAR == TITLE_BAR
+        if class_of(hwnd) == "#32770" or has_title_bar:
+            yield hwnd
+
+
+# ---------- guard ----------
+
+class Guard(threading.Thread):
+    def __init__(self, main):
+        super().__init__(daemon=True)
+        self.main, self.pid = main, process_of(main)
+        self.expected = None  # title of the popup we opened on purpose
+        self.seen, self.alerts = set(), deque()
+        self.error, self.lock, self.done = None, threading.Lock(), threading.Event()
+
+    def run(self):
+        try:
+            while not self.done.wait(0.2):
+                self.scan()
+        except Exception as error:
+            self.error = error  # check() reports it: a dead guard must stop the run
+
+    def scan(self):
+        with self.lock:  # both threads call this
+            now = set(dialogs_of(self.pid, self.main))
+            self.seen &= now
+            for hwnd in now - self.seen:
+                name, body = title(hwnd), texts(hwnd)
+                if name != self.expected and is_open(hwnd):
+                    self.seen.add(hwnd)
+                    self.alerts.append((hwnd, name, body))
+
+    def check(self):
+        """Call before and after every action. Stops the run on anything unexpected."""
+        if self.error or not self.is_alive():
+            stop(f"the popup guard is not running: {self.error}")
+        self.scan()
+        while self.alerts:
+            self.handle(*self.alerts.popleft())
+        self.keep_in_front()
+
+    def handle(self, hwnd, name, body):
+        log(f"popup '{name}': {body}")
+        if NET_NOTICE not in f"{name} {body}":
+            stop(f"unexpected popup '{name}': {body}")
+        press_ok(hwnd)
+        self.seen.discard(hwnd)
+
+    def keep_in_front(self):
+        for attempt in range(3):
+            if process_of(user32.GetForegroundWindow()) == self.pid:
+                return
+            # Windows can report another window for a moment while switching.
+            time.sleep(0.2)
+            if attempt == 1:
+                log("another window is in front, going back to Fakturama")
+                popups = list(dialogs_of(self.pid, self.main))
+                user32.SetForegroundWindow(popups[0] if popups else self.main)
+        stop("Fakturama is not in front")
+
+    @contextmanager
+    def expect(self, name):
+        """Allow the popup we open inside the block, and make sure it closes."""
+        self.expected = name
+        try:
+            yield
+            deadline = time.monotonic() + 5
+            while any(title(hwnd) == name for hwnd in dialogs_of(self.pid, self.main)):
+                if time.monotonic() > deadline:
+                    stop(f"the popup '{name}' didn't close")
+                time.sleep(0.05)
+        finally:
+            self.expected = None
+
+
+def press_ok(hwnd):
+    """Click OK on exactly this popup and wait until it is gone."""
+    ok = next((child for child in children(hwnd) if title(child).replace("&", "") == "OK"), None)
+    if not ok:
+        stop(f"the popup '{title(hwnd)}' has no OK button")
+    user32.PostMessageW(ok, BM_CLICK, 0, 0)
+    deadline = time.monotonic() + 5
+    while is_open(hwnd):
+        if time.monotonic() > deadline:
+            stop(f"the popup '{title(hwnd)}' didn't close")
+        time.sleep(0.05)
