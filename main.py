@@ -175,7 +175,20 @@ def create_debtor(order, payment):
     ui.pick("Net or Gross", "Net")
     ui.pick("Payment", payment)
     ui.save()
+    if person.email:
+        check_email(person.email)
     ui.close_tab(ui.tab_title())
+
+
+def check_email(email):
+    """Fakturama silently drops an e-mail with an unknown ending, like ".test".
+
+    The Order and Invoice don't use it, so a warning is enough.
+    """
+    ui.click(ui.need("TabItem", "Addresses", ui.editor()))
+    ui.click(ui.need("TabItem", "Main address", ui.editor()))
+    if ui.value(ui.field("E-Mail")) != email:
+        log(f"WARNING: Fakturama did not store the e-mail {email}")
 
 
 def place(address):
