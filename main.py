@@ -229,7 +229,7 @@ def check_addresses(order):
     for tab, address, name in printed:
         entry = ui.find("TabItem", tab, ui.editor())
         if not entry:
-            if place(order.delivery) == place(order.billing):
+            if tab == "Delivery addr." and place(order.delivery) == place(order.billing):
                 continue  # one address with both roles has only one tab
             stop(f"the customer has no '{tab}'")
         ui.click(entry)

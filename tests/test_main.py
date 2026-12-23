@@ -7,7 +7,7 @@ import pytest
 
 import main
 import runlog
-from extract import Address
+from extract import Address, from_json
 from runlog import Stop
 
 BOX = "Northstar Office GmbH\nMarta Klein\nFriedrichstrasse 88\nDE-10117 Berlin\nGermany"
@@ -74,6 +74,7 @@ def test_a_half_copied_item_table_is_read_again(monkeypatch, tmp_path, capsys):
 
 @pytest.mark.parametrize("percent, shown", [
     ("0", "0%"), ("5.00", "-5%"), ("10", "-10%"), ("5.5", "-5.5%"), ("12.5", "-12.5"), ("10.25", "-10.2"),
+    ("8.772", "-8.77"), ("0.123", "-0.12"),
 ])
 def test_order_discount_as_fakturama_shows_it(percent, shown):
     assert main.shown_discount(Decimal(percent)) == shown
@@ -98,3 +99,26 @@ def test_one_cent_of_rounding_is_accepted_with_a_warning(total_field, capsys, wa
 def test_two_cents_stop(total_field, wanted):
     with pytest.raises(Stop, match="instead of"):
         main.confirm_total("Total", Decimal(wanted))
+
+
+@pytest.mark.parametrize("delivery", ["none", "same", "other"])
+def test_a_missing_invoice_address_stops_the_run(monkeypatch, delivery):
+    order = from_json(runlog.ROOT / "samples" / "order.json")
+    if delivery != "other":
+        order.delivery = None if delivery == "none" else order.billing
+    monkeypatch.setattr(main.ui, "editor", lambda: None)
+    monkeypatch.setattr(main.ui, "find", lambda *args: None)
+    with pytest.raises(Stop, match="Invoice addr."):
+        main.check_addresses(order)
+
+
+def test_a_field_may_be_expected_to_show_nothing(monkeypatch):
+    confirmed = []
+    monkeypatch.setattr(main.ui, "field", lambda *args, **kwargs: type("Field", (), {"NativeWindowHandle": 0}))
+    monkeypatch.setattr(main.ui, "wait", lambda *args: True)
+    for step in ("click", "press", "type_text"):
+        monkeypatch.setattr(main.ui, step, lambda *args: None)
+    monkeypatch.setattr(main.ui, "confirm", lambda label, wanted, index: confirmed.append(wanted))
+    main.ui.set_text("Discount", "0", shown="")
+    main.ui.set_text("Discount", "5")
+    assert confirmed == ["", "5"]

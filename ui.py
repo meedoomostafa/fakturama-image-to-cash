@@ -221,7 +221,7 @@ def set_text(label, wanted, index=0, shown=None):
     type_text(str(wanted))
     if not user32.GetWindowLongW(control.NativeWindowHandle, -16) & ES_MULTILINE:
         press("{Tab}")  # in a multi-line box, Tab would be typed as text
-    confirm(label, shown or wanted, index=index)
+    confirm(label, wanted if shown is None else shown, index=index)
 
 
 def confirm(label, wanted, kind="Edit", index=0):
