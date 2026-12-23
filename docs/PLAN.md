@@ -50,7 +50,7 @@ Everything here was seen in the running app.
 | Amounts show `$100.00` normally and `100` while focused | Compare numbers, never text |
 | Fakturama rounds half up: 2.185 becomes 2.19 | Use `ROUND_HALF_UP` to 2 places |
 | In a Net order, the shipping amount is net, and gets the average VAT of the lines. `Total Net` stays the sum of the lines | Compare `Total Net` with the lines, and check VAT and Total |
-| The order's Discount field shows only 5 characters (`-10.25%` as `-10.2`), and typing over another discount can leave a digit behind | Type it only over `0%`. The totals prove the rest |
+| The order's Discount field keeps 3 decimals (`8.7719` becomes 8.771) but shows only 5 characters (`-10.25%` as `-10.2`), and typing over another discount can leave a digit behind | Type it only over `0%`. The totals prove the rest |
 | The shipping name is free text | Type "Shipping costs", so the Invoice doesn't say "Free of shipping costs" |
 | **The follow-up Invoice drops the shipping** | Type it again before ticking paid |
 | Total = net + VAT rounded per rate + shipping VAT rounded apart | Accept 1 cent of difference with a warning |
@@ -281,7 +281,7 @@ def ask(keys, models, problem, end):                # returns (model, answer)
 - net = lines - order discount + shipping, and net + VAT = gross. The printed net total may stand before or after the discount and the shipping
 - the VAT total matches when rounded per rate, per line **or** once at the end. The discount and the shipping are shared between the VAT rates by the value of the lines
 - dates are valid, and PAID has a payment date
-- the order discount has at most 2 decimals, and its percent and amount agree. If only the amount is printed, the percent is calculated
+- the order discount has at most 3 decimals, and its percent and amount agree. If only the amount is printed, the percent is calculated and must give that amount back within 1 cent. The other sums use the printed amount
 
 Arithmetic proves numbers, not text. A misread name or SKU would pass, so the run prints the extracted data first.
 

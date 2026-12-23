@@ -92,6 +92,23 @@ def test_order_discount_may_be_printed_as_an_amount():
     assert read.discount_percent == 5
 
 
+@pytest.mark.parametrize("amount, vat, gross, percent", [
+    ("50.00", "98.80", "618.80", "8.772"),
+    ("73.03", "94.42", "591.39", "12.812"),  # 12.812% is 73.03
+])
+def test_an_amount_that_is_no_round_percent(amount, vat, gross, percent):
+    read = check(order(order_discount_amount=amount, vat_total=vat, gross_total=gross))
+    assert str(read.discount_percent) == percent
+
+
+def test_an_amount_fakturama_can_not_reach_is_refused():
+    # 3 decimals of a percent are steps of 1.00 here, so 12345.67 can only become 12346.00
+    line = dict(SAMPLE["items"][0], quantity="400", unit_price="250", discount="0", line_total="100000.00")
+    with pytest.raises(ValueError, match="closest"):
+        check(order(items=[line], net_total="100000.00", order_discount_amount="12345.67",
+                    vat_total="16654.32", gross_total="104308.65"))
+
+
 def test_net_total_may_be_printed_after_discount_and_shipping():
     check(order(shipping="10", order_discount="5", net_total="551.50", vat_total="104.79",
                 gross_total="656.29"))
@@ -117,7 +134,7 @@ def test_vat_may_be_rounded_per_line_or_per_rate(vat, gross):
     ({"shipping": "10.00"}, "VAT total"),
     ({"shipping": "-10.00"}, "shipping must be"),
     ({"order_discount": "5", "order_discount_amount": "20.00"}, "order discount is 20.00"),
-    ({"order_discount": "3.333"}, "more than 2 decimals"),
+    ({"order_discount": "3.3333"}, "more than 3 decimals"),
     ({"payment__date": None}, "payment date"),
     ({"debtor__company": None, "debtor__last_name": None}, "both missing"),
 ])

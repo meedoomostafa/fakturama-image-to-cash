@@ -144,9 +144,10 @@ class Order(BaseModel):
 
     @property
     def discount_percent(self):
-        """The order discount in percent, which is what Fakturama asks for."""
+        """The order discount in percent, which is what Fakturama asks for. It keeps 3 decimals."""
         if self.order_discount is None and self.order_discount_amount and self.lines_total:
-            return cents(self.order_discount_amount * 100 / self.lines_total)
+            percent = self.order_discount_amount * 100 / self.lines_total
+            return percent.quantize(Decimal("0.001"), ROUND_HALF_UP)
         return self.order_discount or Decimal(0)
 
 
@@ -198,10 +199,16 @@ def check(order):
 
     lines, percent, shipping = order.lines_total, order.discount_percent, order.shipping or 0
     require(shipping >= 0, "shipping must be 0 or more")
-    require(percent == cents(percent), f"the order discount of {percent}% has more than 2 decimals")
-    discount = lines * percent / 100
-    require(order.order_discount_amount in (None, cents(discount)),
-            f"the order discount is {order.order_discount_amount}, but {percent}% is {cents(discount)}")
+    require(percent == round(percent, 3), f"the order discount of {percent}% has more than 3 decimals")
+    discount, printed = lines * percent / 100, order.order_discount_amount
+    if printed is not None and order.order_discount is None:
+        # The percent was calculated. On a big order, 3 decimals can miss the amount.
+        require(abs(cents(discount) - printed) <= Decimal("0.01"),
+                f"the order discount is {printed}, but the closest Fakturama can get is {cents(discount)}")
+        discount = printed
+    else:
+        require(printed in (None, cents(discount)),
+                f"the order discount is {printed}, but {percent}% is {cents(discount)}")
 
     # The printed net total can stand before or after the order discount and the shipping.
     net = lines - discount + shipping

@@ -87,7 +87,7 @@ In the real Fakturama, each finished with a saved Order and Invoice:
 - 6 lines with a repeated SKU, `100` beside `1001`, and names with `{ }`, `( )`, `&`, `%` and umlauts
 - a US customer without a company, one address, SEPA Direct Debit
 - Cash and unpaid orders
-- shipping and an order discount, together and alone, with one and with two VAT rates, and with the discount printed only as an amount
+- shipping and an order discount, together and alone, with one and with two VAT rates, and with the discount printed only as an amount (28.50 and 50.00 off 570.00)
 
 These stopped safely, as they should: the same order twice, a known customer with another delivery address, an unknown payment method, unsaved tabs, and an unexpected popup. When another window takes the front, the run minimizes it and continues, but the fourth time it stops, because someone is probably using the computer.
 
@@ -97,6 +97,7 @@ Not tested: the accuracy of the second model (`gemini-4-hydrogen` was busy every
 
 - **Shipping on the Invoice (step 5.1):** Fakturama doesn't copy it from the Order, so the run types it again and checks the total.
 - **Totals (step 4.3):** 1 cent of difference is accepted with a warning, because Fakturama rounds the VAT of each rate and of the shipping separately. 2 cents stop the run.
+- **Order discount (step 4.2):** Fakturama only takes a percent, with 3 decimals. An amount like 50.00 is converted (8.772%). On orders above about 1,000 the percent can miss the amount by more than a cent, and then the run stops instead of saving a wrong total.
 - **0% VAT:** refused before Fakturama is touched, because the brief only covers the "Standard rate" VAT code.
 - **New Contact and New product (steps 2.5, 3.7):** opened with the green + of their lists. The links on the left can fail with an internal error after a customer was picked in the Order.
 - **Payment method (step 2.10):** created before the new customer, not during it. An open customer tab doesn't show a new payment method.
